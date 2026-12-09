@@ -84,3 +84,26 @@ def test_countertop_size_is_not_rounded_up_before_pricing():
     assert line["qty"] == 24.6 and line["total"] == round(24.6 * line["price"])
     whole = estimate.preliminary("countertop", {"countertop_sqft": 30}, material="quartz")["lines"][0]
     assert whole["qty"] == 30 and isinstance(whole["qty"], int)
+
+
+def test_area_from_length_by_width_counts_as_their_number(fake):
+    from kept import intake
+    from kept.seed import seed
+    seed(force=True)
+    fake([("say what job it is", {"job": "countertop", "what": "new quartz counter",
+                                  "sizes": {"countertop_sqft": 25}, "material": "quartz"})])
+    m = {"id": "you:t9", "from": "Jo Rivera <jo@example.com>", "subject": "Counter", "date": "2026-12-09",
+         "body": "We'd like a new quartz countertop, it's 10 ft by 2.5 ft."}
+    plan = intake.assess(m)
+    assert plan.get("estimate") and plan["estimate"]["sizes_from"] == "your numbers"
+    assert plan["estimate"]["lines"][0]["qty"] == 25
+
+
+def test_a_size_they_never_wrote_still_does_not_count(fake):
+    from kept import intake
+    from kept.seed import seed
+    seed(force=True)
+    fake([("say what job it is", {"job": "countertop", "what": "new counter", "sizes": {"countertop_sqft": 40}})])
+    m = {"id": "you:t10", "from": "Jo Rivera <jo@example.com>", "subject": "Counter", "date": "2026-12-09",
+         "body": "We'd like a new countertop, it's 10 ft by 2.5 ft."}
+    assert not intake.assess(m).get("estimate")

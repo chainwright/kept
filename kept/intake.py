@@ -239,10 +239,14 @@ def assess(m: dict, photo: dict | None = None, has_contract: bool = False, web: 
         out["from_price"] = from_price(job)
         # only numbers that are really in their email count as theirs; the rest came from the photo
         body_nums = set(re.findall(r"\d+(?:\.\d+)?", m["body"]))
+        # "10 ft by 2.5 ft" is 25 sq ft of their own: an area counts if it is length × width they wrote
+        areas = {round(float(a) * float(b), 1) for a, b in re.findall(
+            r"(\d+(?:\.\d+)?)\s*(?:ft|feet|foot|')?\s*(?:by|x|×)\s*(\d+(?:\.\d+)?)", m["body"], re.I)}
         their = {}
         for k, v in (d.get("sizes") or {}).items():
             n = estimate._num(v, add_up=(k == "doors_and_drawers"))
-            if n and (str(v) in body_nums or f"{n:g}" in body_nums or str(int(n)) in body_nums):
+            if n and (str(v) in body_nums or f"{n:g}" in body_nums or str(int(n)) in body_nums
+                      or (k.endswith("_sqft") and round(n, 1) in areas)):
                 their[k] = n
         seen = {k: v for k, v in ((photo or {}).get("rough_sizes") or {}).items() if v}
         sizes = {**seen, **their}  # their own numbers win over the photo
