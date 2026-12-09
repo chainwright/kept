@@ -38,6 +38,13 @@ def get(item_id: str) -> dict:
     raise LedgerError(f"no commitment {item_id}")
 
 
+_MODS = {"revised", "updated", "update", "new", "final", "corrected", "fixed", "latest", "amended", "the", "a", "an", "my", "our", "your"}
+
+
+def _core(text: str) -> frozenset:
+    return frozenset(w for w in re.findall(r"[a-z0-9#]+", text.lower()) if w not in _MODS)
+
+
 def _add(text: str, *, who: str = "", due: str | None = None, source: str = "",
         origin: str = "owner", contact: str = "", direction: str = "i_owe", quote: str = "") -> dict:
     """direction: 'i_owe' (the owner promised) or 'owed_to_me' (someone promised the owner)."""
@@ -60,6 +67,11 @@ def _add(text: str, *, who: str = "", due: str | None = None, source: str = "",
         elif r.get("who") != who:
             return False
         if r["text"].lower() == text.lower():
+            return True
+        # "Send Sam the revised quote" and "... the updated quote" from the same address are one promise.
+        # Only words like revised/updated may differ, so "the revised drawings" stays its own promise.
+        if contact and (r.get("contact") or "").lower() == contact.lower() and \
+                (r.get("direction") or "i_owe") == direction and _core(r["text"]) and _core(r["text"]) == _core(text):
             return True
         # "Pay invoice #118" and "Priya pays invoice #118" are one promise
         refs = set(re.findall(r"#\s?(\d+)", text))

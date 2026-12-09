@@ -107,3 +107,16 @@ def test_a_size_they_never_wrote_still_does_not_count(fake):
     m = {"id": "you:t10", "from": "Jo Rivera <jo@example.com>", "subject": "Counter", "date": "2026-12-09",
          "body": "We'd like a new countertop, it's 10 ft by 2.5 ft."}
     assert not intake.assess(m).get("estimate")
+
+
+def test_reworded_promise_from_the_same_address_is_one_row():
+    a = ledger.add("Send Sam the revised quote", who="Sam Lee", contact="sam@lee.example", due="2026-12-10")
+    b = ledger.add("Send Sam the updated quote", who="Sam Lee", contact="sam@lee.example", due="2026-12-11")
+    assert a["id"] == b["id"]
+
+
+def test_different_things_stay_separate_promises():
+    a = ledger.add("Send Sam the revised quote", who="Sam Lee", contact="sam@lee.example", due="2026-12-10")
+    b = ledger.add("Send Sam the revised drawings", who="Sam Lee", contact="sam@lee.example", due="2026-12-10")
+    c = ledger.add("Send Sam the updated quote", who="Ana", contact="ana@ruiz.example", due="2026-12-10")
+    assert len({a["id"], b["id"], c["id"]}) == 3
