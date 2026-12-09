@@ -73,3 +73,12 @@ from kept.intake import _counter_is_the_job  # noqa: E402
 ])
 def test_counter_or_splash(said, counter):
     assert _counter_is_the_job(said) is counter
+
+
+def test_countertop_size_is_not_rounded_up_before_pricing():
+    from kept import estimate
+    e = estimate.preliminary("countertop", {"countertop_sqft": 24.6}, material="quartz")
+    line = e["lines"][0]
+    assert line["qty"] == 24.6 and line["total"] == round(24.6 * line["price"])
+    whole = estimate.preliminary("countertop", {"countertop_sqft": 30}, material="quartz")["lines"][0]
+    assert whole["qty"] == 30 and isinstance(whole["qty"], int)

@@ -58,8 +58,11 @@ def preliminary(job: str, sizes: dict, material: str = "", counter: str = "", sp
     lines = []
 
     def add(label, unit_key, qty, unit_word):
-        lines.append({"what": label, "qty": round(qty), "unit": unit_word, "price": g[unit_key],
-                      "total": int(round(qty) * g[unit_key]), "basis": unit_key})
+        # the client's own size, to a tenth: 24.6 sq ft is billed as 24.6, not 25 (an outside audit caught the round-up)
+        q = round(qty, 1)
+        q = int(q) if q == int(q) else q
+        lines.append({"what": label, "qty": q, "unit": unit_word, "price": g[unit_key],
+                      "total": int(round(q * g[unit_key])), "basis": unit_key})
 
     if job == "fronts":
         if not fronts:
