@@ -1,0 +1,75 @@
+"""Two bugs from an outside audit (120 scenarios, Dec 2026):
+a declined day was booked, and promises were matched by display name instead of address."""
+from datetime import date, timedelta
+
+import pytest
+
+from kept import ledger, schedule
+
+ADDR = "jo@example.com"
+
+
+@pytest.fixture
+def offered():
+    d = date(2026, 12, 16)  # a Wednesday
+    slots = [{"date": d.isoformat(), "time": "16:30", "label": "Wednesday, Dec 16 at 4:30 PM"},
+             {"date": (d + timedelta(days=1)).isoformat(), "time": "17:30", "label": "Thursday, Dec 17 at 5:30 PM"}]
+    schedule.offer(ADDR, slots)
+    return slots
+
+
+@pytest.mark.parametrize("text", [
+    "Sorry, Wednesday doesn't work for me.",
+    "Wednesday is no good, I'm away.",
+    "I can't do Wednesday or Thursday.",
+    "Unfortunately Thursday won't work either, and not Wednesday.",
+    "I’m busy Wednesday.",
+])
+def test_decline_books_nothing(offered, text):
+    assert schedule.match_pick(ADDR, text) is None
+
+
+@pytest.mark.parametrize("text,want", [
+    ("Wednesday works!", 0),
+    ("Wednesday doesn't work, but Thursday at 5:30 is perfect.", 1),
+    ("No problem, Thursday works for me.", 1),
+    ("Let's do Thursday instead.", 1),
+    ("Wednesday at 4:30 please", 0),
+])
+def test_accept_still_books(offered, text, want):
+    assert schedule.match_pick(ADDR, text) == offered[want]
+
+
+def test_same_name_two_addresses_keep_their_own_deadlines():
+    a = ledger.add("Send the revised quote", who="Sam Lee", contact="sam@lee.example", due="2026-12-10")
+    b = ledger.add("Send the revised quote", who="Sam Lee", contact="sam@other.example", due="2026-12-18")
+    assert a["id"] != b["id"]
+    rows = {r["id"]: r for r in ledger._all()}
+    assert rows[a["id"]]["due"] == "2026-12-10"
+
+
+def test_same_address_still_one_promise():
+    a = ledger.add("Send the revised quote", who="Sam Lee", contact="sam@lee.example", due="2026-12-10")
+    b = ledger.add("Send the revised quote", who="Sam", contact="SAM@lee.example", due="2026-12-12")
+    assert a["id"] == b["id"] and b["due"] == "2026-12-12"
+
+
+def test_nameless_info_addresses_are_different_people():
+    a = ledger.add("Call back about the order", who="info", contact="info@cafe-one.example", due="2026-12-10")
+    b = ledger.add("Call back about the order", who="info", contact="info@cafe-two.example", due="2026-12-20")
+    assert a["id"] != b["id"]
+
+
+from kept.intake import _counter_is_the_job  # noqa: E402
+
+
+@pytest.mark.parametrize("said,counter", [
+    ("We want new quartz countertops. We'll keep the existing tile backsplash.", True),
+    ("Replace our countertops, the backsplash can stay", True),
+    ("New backsplash behind the counters please", False),
+    ("We'd like a new tile backsplash, counters stay as is", False),
+    ("Looking at the backsplash", False),
+    ("Could you replace the laminate counters and maybe the backsplash too", True),
+])
+def test_counter_or_splash(said, counter):
+    assert _counter_is_the_job(said) is counter

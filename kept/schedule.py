@@ -74,17 +74,33 @@ def offer(addr: str, slots: list[dict]) -> None:
 def match_pick(addr: str, text: str) -> dict | None:
     """Which offered slot did they pick? Code reads the weekday and the time; anything vaguer stays unbooked."""
     offered = load().get("offered", {}).get(addr.lower()) or []
-    t = text.lower()
+    t = text.lower().replace("\u2019", "'")
     hits = []
     for s in offered:
         d = datetime.fromisoformat(s["date"]).date()
-        day_named = WEEKDAYS[d.weekday()] in t or f"{d:%b} {d.day}".lower() in t or f"{d:%B} {d.day}".lower() in t
-        if day_named:
-            hits.append((_time_named(t, s["time"]), s))
+        names = (WEEKDAYS[d.weekday()], f"{d:%b} {d.day}".lower(), f"{d:%B} {d.day}".lower())
+        # the day has to be named in a clause that doesn't turn it down: "Wednesday doesn't work" is a no
+        clauses = [c for c in _clauses(t) if any(n in c for n in names)]
+        if clauses and not all(_declines(c) for c in clauses):
+            hits.append((any(_time_named(c, s["time"]) for c in clauses if not _declines(c)), s))
     if not hits:
         return None
     hits.sort(key=lambda x: not x[0])
     return hits[0][1] if (hits[0][0] or len(hits) == 1) else None
+
+
+DECLINE = re.compile(r"\b(not|no|never|can't|cannot|can not|won't|couldn't|wouldn't|doesn't|don't|isn't|unable|"
+                     r"busy|away|out of town|tied up|other time|another time|unfortunately|sadly)\b")
+
+
+def _clauses(t: str) -> list[str]:
+    """Split on sentence ends and on "but" and ";" so "Wednesday is out, but Thursday works" is two clauses."""
+    return [c.strip() for c in re.split(r"[.!?;\n]+|,?\s+\b(?:but|although|though)\b\s+", t) if c and c.strip()]
+
+
+def _declines(clause: str) -> bool:
+    # "no problem" / "no worries" are a yes
+    return bool(DECLINE.search(re.sub(r"\bno (?:problem|worries)\b", "", clause)))
 
 
 def _time_named(t: str, hhmm: str) -> bool:

@@ -49,7 +49,15 @@ def _add(text: str, *, who: str = "", due: str | None = None, source: str = "",
     rows = _all()
     # the same promise mentioned twice is still one promise
     def same(r):
-        if r["status"] != "open" or r.get("who") != who:
+        if r["status"] != "open":
+            return False
+        # the same person is the same address; a display name is shared by strangers ("Sam Lee", "info").
+        # When either row has no address (an owner's own note), the name is all we have.
+        theirs = (r.get("contact") or "").lower()
+        if contact and theirs:
+            if theirs != contact.lower():
+                return False
+        elif r.get("who") != who:
             return False
         if r["text"].lower() == text.lower():
             return True

@@ -50,6 +50,26 @@ def from_price(job: str) -> int | None:
     return None
 
 
+def _counter_is_the_job(said: str) -> bool:
+    """Both words in one email: the one they keep is not the job. "New quartz counters, we'll keep the tile
+    backsplash" is a countertop job; with nothing kept, the noun after "new / replace" decides, else backsplash stays."""
+    keep = re.compile(r"\b(keep|keeping|existing|leave|leaving|stay|stays|staying|as is)\b", re.I)
+    counter = re.compile(r"\bcounter ?tops?\b|\bcounters?\b", re.I)
+    splash = re.compile(r"\bback ?splash", re.I)
+    if not counter.search(said):
+        return False
+    sentences = re.split(r"[.!?;,\n]+|\s+(?:but|and)\s+", said)
+    kept_splash = any(splash.search(x) and keep.search(x) and not counter.search(x) for x in sentences)
+    kept_counter = any(counter.search(x) and keep.search(x) and not splash.search(x) for x in sentences)
+    if kept_splash != kept_counter:
+        return kept_splash
+    # nothing kept: the noun right after "new / replace / install ..." is the job
+    verb = r"\b(?:new|replace|replacing|replaced|install|installing|redo|swap|upgrade|change)\b(?:[ \t]+[\w'-]+){0,3}?[ \t]+"
+    to_counter = re.search(verb + r"(?:counter ?tops?|counters?)\b", said, re.I)
+    to_splash = re.search(verb + r"back ?splash", said, re.I)
+    return bool(to_counter) and not to_splash
+
+
 WORD_JOBS = [(re.compile(r"\b(hinge|handle|latch|knob|runner|drawer (fell|is loose|broke|won'?t)|door (hangs|fell|won'?t close))", re.I), "small_repair"),
              (re.compile(r"\bback ?splash", re.I), "backsplash"),
              (re.compile(r"\bcounter ?tops?\b|\bcounters?\b(?! ?(offer|argument))", re.I), "countertop"),
@@ -134,7 +154,8 @@ def assess(m: dict, photo: dict | None = None, has_contract: bool = False, web: 
         + (" and what was seen in the photo they sent" if photo else "") + " and say what job it is:\n"
         "- small_repair: fix or replace a handle, hinge, latch, drawer, door or a small leak, keeping everything else\n"
         "- fronts: new cabinet doors and drawer fronts on the existing boxes\n"
-        "- countertop / backsplash: replace just that\n"
+        "- countertop: replace just the countertop\n"
+        "- backsplash: replace just the backsplash\n"
         "- full_kitchen: take everything out and build a new kitchen\n"
         "- commercial: a cafe counter, shelving or a staff kitchenette\n"
         "- question / other: anything else\n"
@@ -153,6 +174,9 @@ def assess(m: dict, photo: dict | None = None, has_contract: bool = False, web: 
         d = {}
     job = str(d.get("job") or "").strip().lower()
     if job not in JOBS:
+        # a near miss names the job anyway: "countertop / backsplash", "countertop_replacement" -> its first known word
+        job = next((w for w in re.findall(r"[a-z]+(?:_[a-z]+)?", job) + re.findall(r"[a-z]+", job) if w in JOBS), job)
+    if job not in JOBS:
         # e.g. 'question/other': close enough to say we don't know the job, not to throw the email away
         job = "question" if "question" in job else "other" if job else "other"
     # the words are evidence too: "a new tile backsplash" is a backsplash job even if the model said "other"
@@ -162,6 +186,8 @@ def assess(m: dict, photo: dict | None = None, has_contract: bool = False, web: 
             if rx.search(said):
                 job = j
                 break
+        if job == "backsplash" and _counter_is_the_job(said):
+            job = "countertop"
     # the photo is evidence too: "what would you suggest?" next to a photo of a tired kitchen is a remodel enquiry
     if job in ("question", "other") and photo:
         job = {"full_kitchen": "full_kitchen", "refresh": "fronts", "small_repair": "small_repair"}.get(photo.get("scope"), job)
