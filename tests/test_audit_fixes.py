@@ -77,6 +77,8 @@ def test_counter_or_splash(said, counter):
 
 def test_countertop_size_is_not_rounded_up_before_pricing():
     from kept import estimate
+    from kept.seed import seed
+    seed(force=True)
     e = estimate.preliminary("countertop", {"countertop_sqft": 24.6}, material="quartz")
     line = e["lines"][0]
     assert line["qty"] == 24.6 and line["total"] == round(24.6 * line["price"])
