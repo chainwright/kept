@@ -258,3 +258,23 @@ def test_promise_the_client_reminds_you_of_is_never_skipped_by_scope():
     assert _owner_already_said("last week you mentioned you'd fix the contact form bug this week")
     assert _owner_already_said("You said you would send the files")
     assert not _owner_already_said("could you add a small blog page")
+
+
+def test_reminder_quoted_without_you_said_is_still_a_promise(fake):
+    # 15 Dec: scope and extraction both quoted only "fix the leak ... this week", without "you mentioned you'd"
+    d = store.data_dir() / "contracts"
+    d.mkdir(exist_ok=True)
+    (d / "jordan@kim.example.md").write_text("Included: kitchen remodel.\nNot included: appliance repair.\n")
+    (store.data_dir() / "notes.md").write_text("Hourly rate: $85\n")
+    m = {"id": "mail:9", "from": "Jordan Kim <jordan@kim.example>", "subject": "Leak", "date": "",
+         "body": "Hey Alex! Also, last week you mentioned you'd fix the leak under the new sink this week. Is that still the plan?\n\nJordan"}
+    _inbox([m])
+    q = "fix the leak under the new sink this week"
+    fake([("Classify this email", {"kind": "client", "needs_reply": True, "one_line": "x"}),
+          ("signed agreement", {"requests": [{"request": "Fix a dishwasher leak", "email_quote": q,
+                                              "verdict": "out_of_scope", "agreement_quote": "Not included: appliance repair.", "reason": "x",
+                                              "hours_low": 1, "hours_high": 2}]}),
+          ("Confirm the covered items", {"subject": "Leak", "body": "Hi Jordan,\nThe leak wasn't in our agreement; I can fix it for $170.\nAlex"}),
+          ("Find two kinds", {"mine": [{"text": "Fix the leak under the new sink for Jordan Kim", "due": None, "quote": q}], "theirs": []})])
+    agent.triage_inbox()
+    assert [r["text"] for r in ledger.items("open")] == ["Fix the leak under the new sink for Jordan Kim"]

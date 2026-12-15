@@ -124,7 +124,7 @@ def _triage_one(m: dict) -> dict:
             # the menu PDF by Thursday" was judged unclear and vanished)
             pending_decision = [r["email_quote"] for r in res.get("requests", [])
                                 if r["verdict"] == "out_of_scope"
-                                and not _owner_already_said(r.get("email_quote", ""))]
+                                and not _reminded(r.get("email_quote", ""), m["body"])]
     if cls["kind"] != "noise":
         out["commitments"] = _extract_commitments(m, cls["kind"], skip=pending_decision)
     return out
@@ -135,6 +135,21 @@ def _owner_already_said(quote: str) -> bool:
     Eval run: the scope check called it 'unclear', the promise was skipped, and a discount offer
     then went to the client still waiting for the fix."""
     return bool(re.search(r"\byou(?:'d|'ll| would| will| said| mentioned| promised| told me| agreed)\b", quote or "", re.I))
+
+
+def _reminded(quote: str, body: str) -> bool:
+    """The client reminds the owner of a promise, judged on the whole sentence the quote comes from.
+    15 Dec: a model quoted only "fix the leak under the new sink this week", cutting off "you mentioned
+    you'd", so the reminder looked like new extra work and the promise could be dropped."""
+    if _owner_already_said(quote):
+        return True
+    q = re.sub(r"\s+", " ", quote or "").strip().strip(".").lower()
+    if not q:
+        return False
+    for s in re.split(r"(?<=[.!?])\s+", re.sub(r"\s+", " ", body or "")):
+        if q in s.lower() and _owner_already_said(s):
+            return True
+    return False
 
 
 def _shared_words(a: str, b: str) -> int:
@@ -176,7 +191,7 @@ def _extract_commitments(m: dict, kind: str = "", skip: list[str] | None = None)
         for it in items[:5]:
             v = shape(it, {"text": str, "quote": str})
             quoting = re.search(r"\b(quote|estimate|proposal|rates|pricing|price)\b", it["text"], re.I)
-            if v and skip and direction == "i_owe" and not quoting and not _owner_already_said(it.get("quote", "")) and any(
+            if v and skip and direction == "i_owe" and not quoting and not _reminded(it.get("quote", ""), m["body"]) and any(
                     _shared_words(it.get("quote", "") + " " + it["text"], q) >= 2 for q in skip):
                 # "build the online ordering page" waits for a decision; "send the quote for it" is a promise
                 journal(f"Not adding '{it['text']}' as a promise: it's extra work waiting for your decision")
