@@ -32,14 +32,17 @@ class Tier:
     thinking: bool = True    # Nemotron 3 reasoning on/off for this tier
 
 
+# Nebius retired the Nemotron 3 serverless models (Nano, Super, Ultra) on 21 Dec 2026. Each tier now names a
+# Nemotron 3.5 model; KEPT_MODEL_<TIER> still swaps any of them without a code change. Measured 15 Dec on the
+# whole demo morning (eval/run_eval.py, 3 runs): same checks passed as on Nemotron 3, $0.11-0.13 a morning.
+# Prices are the old list prices per tier, approximate; the 3.5 catalog prices weren't checked.
 TIERS = {
-    "nano": Tier("nano", "nano", "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B", 0.06, 0.24,
+    "nano": Tier("nano", "lightning", "nvidia/Nemotron-3_5-Lightning", 0.06, 0.24,
                  "cheap and fast: sorting, tagging, yes/no questions", thinking=False),
-    "super": Tier("super", "super", "nvidia/nemotron-3-super-120b-a12b", 0.30, 0.90,
+    "super": Tier("super", "super-vl", "nvidia/Nemotron-3.5-Super-VL", 0.30, 0.90,
                   "planning the day and drafting text that someone will read"),
-    "ultra": Tier("ultra", "ultra", "nvidia/Nemotron-3-Ultra-550b-a55b", 1.00, 3.00,
+    "ultra": Tier("ultra", "super-vl", "nvidia/Nemotron-3.5-Super-VL", 0.30, 0.90,
                   "the one hard judgement call where a mistake costs real money"),
-    # the price of the VL model wasn't on the catalog page we could see; assumed equal to Super
     "vision": Tier("vision", "super-vl", "nvidia/Nemotron-3.5-Super-VL", 0.30, 0.90,
                    "looking at a photo a client sent: the room, the damage, what a visit must check", thinking=False),
 }

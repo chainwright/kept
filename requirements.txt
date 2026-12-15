@@ -1,6 +1,6 @@
 fastapi>=0.115
 uvicorn>=0.30
-openai>=1.40
+openai>=1.40,<2  # 3.x rejects the httpx.Timeout in kept/llm.py, so no model call works (checked 15 Dec 2026)
 pydantic>=2.7
 apscheduler>=3.10,<4
 httpx>=0.27

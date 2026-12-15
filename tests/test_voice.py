@@ -3,6 +3,7 @@ import pytest
 
 from kept import approvals, voice
 from kept.tools import mail  # noqa: F401  registers send_email
+from kept.config import TIERS
 
 
 @pytest.mark.parametrize("said,want", [
@@ -102,7 +103,7 @@ def test_free_speech_is_sorted_by_nano_into_a_fixed_action(fake):
     fb = fake([("He said", {"intent": "brief"})])
     out = voice.handle("so what am I doing with myself")
     assert out["say"].startswith("Today: Send Maria")
-    assert "Nano" in fb.calls[0][0]
+    assert fb.calls[0][0] == TIERS["nano"].default_model
 
 
 def test_nano_can_route_but_never_approve(fake):

@@ -7,6 +7,7 @@ from kept import approvals, ledger, store
 from kept.llm import BudgetExceeded, parse_json, router
 from kept.tools import mail  # registers send_email
 from kept.validators import grounded, plausible_due, sendable_text, shape
+from kept.config import TIERS
 
 
 # ---------------------------------------------------------------- validators
@@ -90,9 +91,9 @@ def test_yes_runs_the_action_in_demo_outbox_and_no_does_not():
 def test_routing_picks_the_right_nemotron_and_logs_cost(fake):
     fake([])
     r = router.ask("classify", [{"role": "user", "content": "x"}], purpose="t")
-    assert "Nano" in r.model and r.tier == "nano"
+    assert r.model == TIERS["nano"].default_model and r.tier == "nano"
     r = router.ask("judge", [{"role": "user", "content": "x"}], purpose="t")
-    assert "Ultra" in r.model
+    assert r.model == TIERS["ultra"].default_model
     rows = [x for x in store.read_audit() if x["kind"] == "llm"]
     assert len(rows) == 2 and rows[1]["usd"] > rows[0]["usd"]
 

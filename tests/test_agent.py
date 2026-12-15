@@ -2,6 +2,7 @@ import json
 from datetime import date, timedelta
 
 from kept import agent, approvals, ledger, store
+from kept.config import TIERS
 
 TODAY = date.today()
 
@@ -74,7 +75,7 @@ def test_overload_uses_ultra_and_still_needs_yes(fake):
                                            "subject": "Moving the date", "body": "Hi Client1, could we move this to next week?"})])
     req = agent.weigh_overload()
     assert req and req["status"] == "pending"
-    assert "Ultra" in fb.calls[-1][0]
+    assert fb.calls[-1][0] == TIERS["ultra"].default_model
     assert req["args"]["to"] == "client1@x.example"     # never the address the model typed
 
 
