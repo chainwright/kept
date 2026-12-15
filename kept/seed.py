@@ -226,7 +226,7 @@ def history() -> list[dict]:
     closed("Finish the Brooks Coffee back counter", "Noah Brooks", date.today() - timedelta(days=1), 0,
            "Counter and shelves in, sealed, cleaned up", "noah@brookscoffee.example")
     closed("Reply to Sam about the Q2 receipts", "Sam Okafor", _last_friday(6) - timedelta(days=3), 1,
-           "Replied a day late")
+           "Replied a day late", "sam@okaforcpa.example")
     return rows
 
 

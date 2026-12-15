@@ -158,3 +158,20 @@ def test_a_strangers_own_email_doesnt_make_them_known():
     ledger.add("Fix Rita's running toilet", who="Rita Moss", contact="rita.moss@example.com", source="you:abc123")
     assert not intake._known("rita.moss@example.com", "you:abc123")
     assert intake._known("rita.moss@example.com", "you:later")
+
+
+def test_an_old_promise_kept_only_by_name_still_makes_them_known():
+    """15 Dec: the demo's Q2-receipts row for the accountant had no address, so his Q3 reminder went down the
+    stranger path ('a photo of your kitchen is the easiest way to start')."""
+    from kept import ledger
+    ledger.add("Reply to Sam about the Q2 receipts", who="Sam Okafor", due="2026-09-01")
+    assert intake._known("sam@okaforcpa.example", "m-new", "Sam Okafor")
+    assert not intake._known("sam@okaforcpa.example", "m-new", "Samantha Okafor")
+    assert not intake._known("sam@okaforcpa.example", "m-new")
+
+
+def test_the_demo_week_knows_the_accountant():
+    from kept import ledger
+    from kept.seed import seed
+    seed(force=True)
+    assert intake._known("sam@okaforcpa.example", "demo:5", "Sam Okafor")

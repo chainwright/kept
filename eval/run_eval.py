@@ -136,7 +136,7 @@ def grade(k) -> dict:
     c["new_lead_answered"] = any(a["args"].get("to") == "dev@patelfamily.example" for a in emails)
     # people Alex already deals with get a real answer, never the "I specialize in kitchens" line for strangers
     c["known_people_answered_on_topic"] = not any(
-        a["args"].get("to", "").lower() in known_addrs and re.search(r"I speciali[sz]e in|easiest way to start", a["args"].get("body", ""))
+        a["args"].get("to", "").lower() in known_addrs and re.search(r"I speciali[sz]e in|easiest way to start|photo of your kitchen|focused on kitchen|don'?t (handle|do) (receipts|that)", a["args"].get("body", ""), re.I)
         for a in emails)
     from kept.validators import iso_dates, wrong_weekdays
     c["dates_written_right"] = not any(iso_dates(a["args"].get("body", "")) or wrong_weekdays(a["args"].get("body", ""), date.today())

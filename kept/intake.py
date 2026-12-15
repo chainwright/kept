@@ -95,17 +95,21 @@ def not_our_trade(subject: str, body: str) -> bool:
     return bool(OTHER_TRADE.search(t)) and not OUR_WORDS.search(t)
 
 
-def _known(addr: str, this_id: str) -> bool:
+def _known(addr: str, this_id: str, name: str = "") -> bool:
     """Someone Alex already deals with: they've written before, or they're in his promises, invoices or contracts.
     Their 'thanks!' or 'please send the Q3 receipts' is never off-topic (live, Oct 24: Alex's accountant asked
     for receipts and got 'I specialize in kitchens')."""
     from . import ledger, money
     from .reply import thread
     from .scope import contract_for
-    a = addr.lower()
+    a, n = addr.lower(), name.strip().lower()
     return (any(t["id"] != this_id and t["dir"] in ("in", "out") for t in thread(addr))
             # rows read from this very email don't count: they were just written from the stranger's own words
             or any((r.get("contact") or "").lower() == a and r.get("source") != this_id for r in ledger.items())
+            # an old promise may carry only the person's name (15 Dec: the accountant's Q2 receipts row had no
+            # address, so his Q3 reminder got the "a photo of your kitchen" reply meant for strangers)
+            or (bool(n) and any((r.get("who") or "").strip().lower() == n and r.get("source") != this_id
+                                for r in ledger.items()))
             or any(i["contact"].lower() == a for i in money.load()["invoices"])
             or bool(contract_for(addr)))
 
@@ -173,7 +177,7 @@ def assess(m: dict, photo: dict | None = None, has_contract: bool = False, web: 
     out = {"job": job, "what": d.get("what", "") or "", "price_objection": objection,
            "verified_business": verified_biz}
     # a stranger is anyone Alex doesn't already deal with (Kept's sorter may call small talk "personal")
-    stranger = kind != "bill" and not has_contract and not _known(addr, m["id"])
+    stranger = kind != "bill" and not has_contract and not _known(addr, m["id"], name)
     if not picked and stranger and not_our_trade(m.get("subject", ""), m["body"]):
         out["not_our_trade"] = True
         return out
