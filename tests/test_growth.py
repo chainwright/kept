@@ -38,3 +38,18 @@ def test_review_ask_offering_something_in_return_is_held_back(fake):
           ("LinkedIn post", POST)])
     growth.moments()
     assert all(a["kind"] != "send_email" for a in approvals.pending())
+
+
+def test_feel_free_is_not_an_incentive_but_a_free_service_is(fake):
+    ok = dict(ASK, body=ASK["body"].replace("would mean a lot", "would mean a lot. Feel free to share it too, if you're free this week"))
+    seed(force=True)
+    fake([("clearly delighted", lambda p: {"delighted": "Noah" in p, "quote": "three customers asked who did it"}),
+          ("leave a short review", ok), ("LinkedIn post", POST)])
+    growth.moments()
+    assert any(a["kind"] == "send_email" for a in approvals.pending())
+    seed(force=True)
+    bad = dict(ASK, body=ASK["body"].replace("would mean a lot", "gets you a free cleaning"))
+    fake([("clearly delighted", lambda p: {"delighted": "Noah" in p, "quote": "three customers asked who did it"}),
+          ("leave a short review", bad), ("LinkedIn post", POST)])
+    growth.moments()
+    assert all(a["kind"] != "send_email" for a in approvals.pending())

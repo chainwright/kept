@@ -145,7 +145,8 @@ def _ask(client: str, addr: str, m: dict, quote: str) -> dict | None:
         urls = set(re.findall(r"https?://\S+", e["body"])) - {link, link + ".", link + ","}
         if urls:
             v.add(f"the email has links that aren't yours: {sorted(urls)[:2]}")
-        if re.search(r"\b(discount|% off|gift card|free)\b", e["body"], re.I):
+        # 15.12: a bare "free" also caught "feel free to mention me", so a fine ask was held back (1 run in 3)
+        if re.search(r"\b(discount|% off|gift card|coupon|voucher)\b|(?<!feel )(?<!re )(?<!are )\bfree\b(?! to\b| time\b| this\b| next\b| on\b)", e["body"], re.I):
             v.add("offering something in exchange for a review isn't allowed on most review sites")
     if not v:
         _abstain("growth", client, v, e)
