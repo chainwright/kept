@@ -24,7 +24,8 @@ def test_who_is_eligible_and_why_not():
 
 
 def _ultra(**over):
-    bf = next(o for o in offers.calendar(date.today()) if o["id"].startswith("black-friday"))
+    # the next occasion that suits a retail client, whatever today is (15.12.2026: "black-friday" was hard-coded and the tests broke once it passed)
+    bf = next(o for o in offers.calendar(date.today()) if {"retail", "all"} & set(o["for"]))
     d = {"client": "Lucia Ferri", "make_offer": True, "occasion_id": bf["id"],
          "what": "Holiday gift-guide page", "price": 950, "discount_pct": 10,
          "book_by": (bf["date"] - __import__("datetime").timedelta(days=7)).isoformat(), "why": "their busiest weekend"}
