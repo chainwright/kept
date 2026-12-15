@@ -21,7 +21,7 @@ from .agent import _abstain, _msgs, read_notes_owner, sender
 from .llm import router
 from .store import data_dir, journal, locked, now_iso, read_json, read_notes, write_json
 from .tools import notify
-from .validators import Verdict, calendar_line, grounded, honest_email, iso_dates, one_of, plain, sendable_text, shape, wrong_weekdays
+from .validators import Verdict, calendar_line, grounded, honest_email, one_of, plain, sendable_text, shape
 
 VERDICTS = ("in_scope", "out_of_scope", "unclear", "already_promised")
 
@@ -170,10 +170,6 @@ def _offer(m, name, addr, checked, extras, reasoning, agreement="") -> dict | No
     if v:
         d["body"] = plain(d["body"])
         v.merge(sendable_text(d["body"]))
-        for w in wrong_weekdays(d["body"], today):
-            v.add(f"gets a weekday wrong: {w}")
-        if iso_dates(d["body"]):
-            v.add("writes a date as 2026-10-23 instead of the way people do")
         v.merge(honest_email(d["body"], recipient_first=first, owner_first=read_notes_owner().split(" ")[0], today=today))
         for e in extras:  # the price in the email must be the price code computed
             if f"${e['price']}" not in d["body"].replace(",", ""):

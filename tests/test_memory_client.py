@@ -175,3 +175,17 @@ def test_the_demo_week_knows_the_accountant():
     from kept.seed import seed
     seed(force=True)
     assert intake._known("sam@okaforcpa.example", "demo:5", "Sam Okafor")
+
+
+def test_every_email_is_checked_for_a_wrong_weekday_and_database_dates():
+    """15 Dec: a payment reminder asked for payment 'by end of day Friday, December 20', a Sunday. Only replies and
+    scope emails checked weekdays; now honest_email, which every drafted email goes through, does."""
+    from kept.validators import honest_email
+    today = date(2026, 12, 15)
+    v = honest_email("Hi Priya,\n\nCould you send payment by Friday, December 20?\n\nAlex",
+                     recipient_first="Priya", owner_first="Alex", today=today)
+    assert not v and any("weekday" in p for p in v.problems)
+    assert honest_email("Hi Priya,\n\nCould you send payment by Sunday, December 20?\n\nAlex",
+                        recipient_first="Priya", owner_first="Alex", today=today)
+    assert not honest_email("Hi Priya, payment by 2026-12-20 please. Alex", recipient_first="Priya",
+                            owner_first="Alex", today=today)

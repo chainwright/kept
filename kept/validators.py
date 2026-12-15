@@ -177,6 +177,12 @@ def honest_email(text: str, *, recipient_first: str, owner_first: str, today: da
     past = [d for d in dates_in(text, today) if d < today and d not in (allowed_dates or set())]
     if past:
         v.add(f"the draft mentions {past[0].isoformat()}, which has already passed")
+    # every email goes through here, so the calendar checks live here too (15 Dec: a payment reminder asked
+    # for payment by "Friday, December 20", a Sunday; only replies and scope emails checked weekdays)
+    for w in wrong_weekdays(text, today):
+        v.add(f"the draft gets a weekday wrong: {w}")
+    if iso_dates(text):
+        v.add(f"write dates the way people do (e.g. 'Monday, Oct 26'), not {iso_dates(text)[0]}")
     return v
 
 

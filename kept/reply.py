@@ -16,8 +16,8 @@ from .agent import _abstain, _msgs, business, read_notes_owner, sender
 from .llm import router
 from .store import journal, locked, now_iso, read_json, read_notes
 from .tools import mail, notify
-from .validators import (Verdict, calendar_line, dates_in, dollar_amounts, honest_email, iso_dates, language_of, plain,
-                         sendable_text, shape, times_not_offered, wrong_weekdays)
+from .validators import (Verdict, calendar_line, dates_in, dollar_amounts, honest_email, language_of, plain,
+                         sendable_text, shape, times_not_offered)
 
 
 def _rate() -> int | None:
@@ -194,10 +194,6 @@ def draft_reply(m: dict, label: dict, scope_res: dict | None, web: dict | None =
             if not (plan or {}).get("booked_label") and not (plan or {}).get("on_site") and not owes_a_quote \
                     and QUOTE_BY_DAY.search(plain(body)):
                 v.add("the reply promises a written quote by a set day before the measuring visit; offer the visit first")
-            for w in wrong_weekdays(body, today):
-                v.add(f"the reply gets a weekday wrong: {w}")
-            if iso_dates(body):
-                v.add(f"write dates the way people do (e.g. 'Monday, Oct 26'), not {iso_dates(body)[0]}")
             asked_by = [d for d in dates_in(m["body"], today) if d >= today]
             if asked_by and not re.search(r"sorry|apolog|late|after the|instead of|is that ok|would that work|works for you|"
                                           r"hope that'?s ok|a (day|couple of days) later|can'?t make", body, re.I):
