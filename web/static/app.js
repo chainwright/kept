@@ -571,7 +571,7 @@
     }
     const cards = ps.map((p) => {
       const a = p.advice;
-      return h("article", { class: `promise-card ${a || (p.same_day && p.same_day.length) ? "is-risky" : ""}` },
+      return h("article", { class: `promise-card ${a || p.weekday_wrong || (p.same_day && p.same_day.length) ? "is-risky" : ""}` },
         h("div", { class: "pc-top" },
           h("span", { class: "pc-text" }, p.text),
           p.due ? chip(`Due ${fmtDay(p.due)}`, a ? "chip-soon" : "chip-due") : chip("No date named", "chip-outline")),
@@ -582,6 +582,8 @@
         p.model_due ? h("p", { class: "note note-fix" },
           `The model said ${fmtLong(p.model_due)}; the calendar says ${fmtLong(p.due)}. Code re-read “${p.when_words}” and the words win.`) : null,
         a ? h("p", { class: "sr-only" }, `${a.why} Suggested date: ${fmtLong(a.suggested)}.`) : null,
+        p.weekday_wrong ? h("p", { class: "note note-load" },
+          `Check the day: ${p.weekday_wrong}.`) : null,
         p.same_day && p.same_day.length ? h("p", { class: "note note-load" },
           `Already due that day: ${p.same_day.join("; ")}.`) : null);
     });

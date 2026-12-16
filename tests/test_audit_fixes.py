@@ -120,3 +120,31 @@ def test_different_things_stay_separate_promises():
     b = ledger.add("Send Sam the revised drawings", who="Sam Lee", contact="sam@lee.example", due="2026-12-10")
     c = ledger.add("Send Sam the updated quote", who="Ana", contact="ana@ruiz.example", due="2026-12-10")
     assert len({a["id"], b["id"], c["id"]}) == 3
+
+
+# 16 Dec live check: "on Friday, December 17" resolved to the coming Friday, and the UI said the words won
+@pytest.mark.parametrize("words,want", [
+    ("Thursday, December 17", date(2026, 12, 17)),
+    ("by Thursday Dec 17", date(2026, 12, 17)),
+    ("on Friday, December 17", date(2026, 12, 17)),
+    ("Monday the 21st", date(2026, 12, 21)),
+    ("Tuesday 12/22", date(2026, 12, 22)),
+    ("by Friday", date(2026, 12, 4)),
+    ("next Friday", date(2026, 12, 11)),
+    ("Jan 5", date(2027, 1, 5)),
+])
+def test_written_date_beats_the_weekday_next_to_it(words, want):
+    from kept.validators import resolve_when
+    assert resolve_when(words, date(2026, 12, 3)) == want
+
+
+def test_precheck_flags_a_weekday_that_does_not_match_the_date(fake):
+    from kept import precheck
+    fake([("List every promise", {"promises": [{
+        "text": "Alex will measure the countertop", "due": "2026-12-17",
+        "when_words": "on Friday, December 17",
+        "quote": "I will be at your place on Friday, December 17 to measure the countertop"}]})])
+    r = precheck.check("Hi Nina, I will be at your place on Friday, December 17 to measure the countertop.", "Nina")
+    p = r["promises"][0]
+    assert p["due"].endswith("-12-17")
+    assert "Thursday" in p.get("weekday_wrong", "")

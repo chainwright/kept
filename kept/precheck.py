@@ -14,7 +14,7 @@ from datetime import date, datetime
 from . import calibration, ledger
 from .agent import _abstain, _msgs, read_notes_owner
 from .llm import router
-from .validators import Verdict, grounded, plausible_due, resolve_when, shape
+from .validators import Verdict, grounded, plausible_due, resolve_when, shape, wrong_weekdays
 
 
 def _load_on(day: str) -> list[dict]:
@@ -75,6 +75,9 @@ def check(draft: str, to_name: str = "", already_promised: set[str] | None = Non
             busy = _load_on(item["due"][:10])
             if busy:
                 item["same_day"] = [b["text"] for b in busy]
+        off = wrong_weekdays(sentence, today)
+        if off:
+            item["weekday_wrong"] = off[0]  # "Friday, December 17" when the 17th is a Thursday
         out.append(item)
     result = {"promises": out, "model": r.model}
     late = [p for p in out if p.get("advice") and p["when_words"] and p["when_words"].lower() in draft.lower()]

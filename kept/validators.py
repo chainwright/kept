@@ -199,6 +199,21 @@ def resolve_when(words: str, today: date) -> date | None:
         return today
     if "tomorrow" in w:
         return today + timedelta(days=1)
+    # a written date wins over the weekday next to it: "Thursday, December 17" said on Dec 3 is the 17th,
+    # not the coming Thursday (16 Dec live check: the weekday branch moved it a week early)
+    hits = dates_in(w, today) + _numeric_dates(w, today)
+    if hits:
+        d = hits[0]
+        return d if d >= today - timedelta(days=60) else d.replace(year=d.year + 1)
+    day_n = re.search(r"\b(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b", w)
+    if day_n and 1 <= int(day_n.group(1)) <= 31:
+        # "Monday the 21st": the next 21st, preferring one that falls on the named weekday
+        n, named = int(day_n.group(1)), [i for i, name in enumerate(_WEEKDAYS) if re.search(rf"\b{name}\b", w)]
+        days = [today + timedelta(days=k) for k in range(0, 93)]
+        cands = [d for d in days if d.day == n]
+        match = [d for d in cands if d.weekday() in named]
+        if match or cands:
+            return (match or cands)[0]
     nxt = "next week" in w or ("next" in w and any(d in w for d in _WEEKDAYS))
     for i, name in enumerate(_WEEKDAYS):
         if re.search(rf"\b{name}\b", w):
@@ -211,11 +226,18 @@ def resolve_when(words: str, today: date) -> date | None:
         return today + timedelta(days=(4 - today.weekday()) % 7)
     if nxt:  # "next week": the Friday of next week, the latest day it can still mean
         return today + timedelta(days=(7 - today.weekday())) + timedelta(days=4)
-    hits = dates_in(w, today)
-    if hits:
-        d = hits[0]
-        return d if d >= today - timedelta(days=60) else d.replace(year=d.year + 1)
     return None
+
+
+def _numeric_dates(words: str, today: date) -> list[date]:
+    """'12/22' in a promise's time words, read the US way (month/day)."""
+    out = []
+    for m, d in re.findall(r"\b(\d{1,2})/(\d{1,2})\b", words or ""):
+        try:
+            out.append(date(today.year, int(m), int(d)))
+        except ValueError:
+            pass
+    return out
 
 
 _NUM = r"\d{1,3}(?:[ ,\u00a0\u202f]\d{3})+(?:\.\d\d)?|\d+(?:\.\d\d)?"
