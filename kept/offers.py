@@ -101,7 +101,7 @@ def candidates(today: date) -> tuple[list[dict], list[dict]]:
                    "ordered recently" if (today - last).days < 45 else
                    "a friendly check-in comes before any offer" if client in due_checkin else None)
         info = {"client": client, "contact": contact, "kind": "past client", "industry": industry(contact + " " + client),
-                "last_order_days": (today - last).days, "habit": money.payment_habit(client, book)}
+                "last_order_days": (today - last).days, "habit": money.payment_habit(invs[-1], book)}
         (skipped if why_not else eligible).append({**info, "why_not": why_not} if why_not else info)
     return eligible, skipped
 

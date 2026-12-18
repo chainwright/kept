@@ -144,8 +144,9 @@ def state():
         "busy": _busy.locked(),
         "calibration": calibration.as_json(),
         "cash": money.forecast(30),
-        "invoices": money.load()["invoices"],
-        "habits": {c: money.payment_habit(c) for c in {i["client"] for i in money.load()["invoices"]}},
+        "invoices": (book := money.load())["invoices"],
+        # by invoice number: two customers can share a display name, so a name can't carry a habit
+        "habits": {str(i["number"]): money.payment_habit(i, book) for i in book["invoices"]},
         "scope": read_json("scope.json", [])[-10:][::-1],
         "rescue": read_json("rescue.json", None),
         "offers_plan": read_json("offers_plan.json", None),

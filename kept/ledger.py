@@ -45,6 +45,31 @@ def _core(text: str) -> frozenset:
     return frozenset(w for w in re.findall(r"[a-z0-9#]+", text.lower()) if w not in _MODS)
 
 
+_OWNER_WORDS = {"me", "us"}  # in the owner's ledger "sends me" and "sends Alex" name the same recipient
+
+
+def _without_parties(text: str, who: str) -> frozenset:
+    """The promise's words without the two people it is between. Both are already on the row (`who`, and
+    the owner on every row), so "Nina Ellis sends Alex Rivera the appliance dimensions" and "Nina Ellis
+    sends the appliance dimensions" are one promise. A name is dropped only when it starts with the
+    first name of one of the two parties, together with the capitalised words right after it ("Alex
+    Rivera", "Alex's"); anyone else named ("sends Jo Park the ...") keeps the promise separate."""
+    from .config import settings
+    firsts = {n.split()[0].lower() for n in (who, settings.owner_name) if n and n.split()}
+    out, in_name = [], False
+    for tok in re.findall(r"[A-Za-z0-9#']+", text):
+        base = re.sub(r"'s?$", "", tok).lower()
+        if base in firsts:
+            in_name = True
+            continue
+        if in_name and tok[:1].isupper():
+            continue
+        in_name = False
+        if base and base not in _MODS and base not in _OWNER_WORDS:
+            out.append(base)
+    return frozenset(out)
+
+
 def _add(text: str, *, who: str = "", due: str | None = None, source: str = "",
         origin: str = "owner", contact: str = "", direction: str = "i_owe", quote: str = "") -> dict:
     """direction: 'i_owe' (the owner promised) or 'owed_to_me' (someone promised the owner)."""
@@ -71,8 +96,14 @@ def _add(text: str, *, who: str = "", due: str | None = None, source: str = "",
         # "Send Sam the revised quote" and "... the updated quote" from the same address are one promise.
         # Only words like revised/updated may differ, so "the revised drawings" stays its own promise.
         if contact and (r.get("contact") or "").lower() == contact.lower() and \
-                (r.get("direction") or "i_owe") == direction and _core(r["text"]) and _core(r["text"]) == _core(text):
-            return True
+                (r.get("direction") or "i_owe") == direction:
+            if _core(r["text"]) and _core(r["text"]) == _core(text):
+                return True
+            # naming the people it is between doesn't make it a second promise; at least two words of what
+            # is promised must be left, so "Call Nina" and "Call Nina Ellis" alone don't decide anything
+            words = _without_parties(text, who)
+            if len(words) >= 2 and words == _without_parties(r["text"], r.get("who") or who):
+                return True
         # "Pay invoice #118" and "Priya pays invoice #118" are one promise
         refs = set(re.findall(r"#\s?(\d+)", text))
         return bool(refs) and refs == set(re.findall(r"#\s?(\d+)", r["text"])) and \

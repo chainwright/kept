@@ -76,7 +76,7 @@ def facts_about(addr: str, name: str, exclude_source: str = "") -> dict:
     return {
         "unpaid_invoices": [{"number": i["number"], "amount": i["amount"], "due": i["due"],
                              "overdue": i["due"] < today} for i in invs if not i.get("paid_on")],
-        "pays_late_by_days": money.payment_habit(invs[-1]["client"], book).get("typical_days_late") if invs else None,
+        "pays_late_by_days": money.payment_habit(invs[-1], book).get("typical_days_late") if invs else None,
         "has_signed_agreement": bool(contract_for(addr)),
         "alex_owes_them": [r["text"] for r in ledger.open_sorted(which="i_owe")
                            if (r.get("contact") or "").lower() == addr and r.get("source") != exclude_source],

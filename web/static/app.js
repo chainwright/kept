@@ -812,8 +812,8 @@
     for (const a of st.pending) if (a.args && a.args.invoice) waiting[String(a.args.invoice)] = a.args.step || "reminder";
     const rank = (i) => (i.paid_on ? 2 : dayDiff(i.due) < 0 ? 0 : 1);
     const rows = [...invs].sort((p, q) => rank(p) - rank(q) || String(q.due).localeCompare(String(p.due)));
-    const habitText = (client) => {
-      const hb = (st.habits || {})[client];
+    const habitText = (inv) => {
+      const hb = (st.habits || {})[String(inv.number)];
       if (!hb || !hb.paid) return "no payment history yet";
       return hb.typical_days_late > 0 ? `usually pays ${plural(hb.typical_days_late, "day")} late` : `usually pays on time (${plural(hb.paid, "invoice")})`;
     };
@@ -839,7 +839,7 @@
           h("td", { class: "c-client" }, h("strong", null, `#${i.number}`), " ", i.client),
           h("td", { class: "num c-amt" }, usd(i.amount)),
           h("td", { class: "c-status" }, status),
-          h("td", { class: "c-habit" }, h("span", { class: "habit" }, habitText(i.client)),
+          h("td", { class: "c-habit" }, h("span", { class: "habit" }, habitText(i)),
             sent.length || w ? h("div", { class: "steps-row" }, sent,
               w ? h("a", { href: "#approvals", class: "chip chip-ask" }, `${cap(w)} reminder waiting for your Yes`) : null) : null));
       })))));

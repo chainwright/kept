@@ -13,9 +13,11 @@ reminder waits for the owner's Yes.
 """
 from __future__ import annotations
 
+import calendar
 import re
 import statistics
 from datetime import date, datetime, timedelta
+from email.utils import parseaddr
 
 from . import approvals
 from .agent import _abstain, _msgs, read_notes_owner
@@ -39,32 +41,65 @@ def load() -> dict:
     return read_json(FILE, {"balance": 0.0, "as_of": None, "invoices": [], "bills": []})
 
 
-def payment_habit(client: str, book: dict | None = None) -> dict:
-    """How late this client usually pays, from invoices they've already paid."""
+def customer(inv: dict) -> str:
+    """Who an invoice belongs to. The contact address is the customer; a display name is shared by
+    strangers ("Sam Lee") and changes when a customer renames ("Sam Lee" -> "Sam Lee Design"). Only an
+    invoice with no address falls back to its name."""
+    addr = parseaddr(inv.get("contact") or "")[1].strip().lower()
+    if "@" in addr:
+        return addr
+    return "name:" + " ".join((inv.get("client") or "").lower().split())
+
+
+def payment_habit(client: dict | str, book: dict | None = None) -> dict:
+    """How late this customer usually pays, from invoices they've already paid.
+
+    Pass the invoice (or any row with "client" and "contact"). A bare display name is answered only
+    when exactly one customer goes by it; with two, nobody's history is guessed."""
     book = book or load()
+    if isinstance(client, dict):
+        who = customer(client)
+    else:
+        name = " ".join(client.lower().split())
+        keys = {customer(i) for i in book["invoices"] if " ".join(i["client"].lower().split()) == name}
+        if len(keys) != 1:
+            return {"paid": 0, "typical_days_late": 0}
+        who = keys.pop()
     lates = [(_d(i["paid_on"]) - _d(i["due"])).days for i in book["invoices"]
-             if i["client"] == client and i.get("paid_on")]
+             if customer(i) == who and i.get("paid_on")]
     if not lates:
         return {"paid": 0, "typical_days_late": 0}
     return {"paid": len(lates), "typical_days_late": max(0, int(statistics.median(lates)))}
 
 
 def expected_payment(inv: dict, today: date, book: dict) -> date:
-    habit = payment_habit(inv["client"], book)
+    habit = payment_habit(inv, book)
     expected = _d(inv["due"]) + timedelta(days=habit["typical_days_late"])
     return max(expected, today + timedelta(days=1))  # nothing unpaid arrives in the past
 
 
+def _month_on(anchor: date, months: int) -> date:
+    """The billing day `months` after `anchor`. A day the month doesn't have becomes its last day
+    (Jan 31 -> Feb 28, or Feb 29 in a leap year), and later months go back to the original day."""
+    y, m = divmod(anchor.month - 1 + months, 12)
+    y, m = anchor.year + y, m + 1
+    return date(y, m, min(anchor.day, calendar.monthrange(y, m)[1]))
+
+
 def _bill_dates(bill: dict, start: date, end: date) -> list[date]:
-    d = _d(bill["due"])
+    first = _d(bill["due"])
+    if bill.get("paid") or first > end:
+        return []
+    if bill.get("recurring") != "monthly":
+        return [first] if first >= start else []
+    # every occurrence is counted from the first billing day, never from the previous (possibly clamped)
+    # one; start one month before the window so an old bill doesn't walk through years of history
+    n = max(0, (start.year - first.year) * 12 + start.month - first.month - 1)
     out = []
-    while d <= end:
-        if d >= start and not bill.get("paid"):
+    while (d := _month_on(first, n)) <= end:
+        if d >= start:
             out.append(d)
-        if bill.get("recurring") != "monthly":
-            break
-        m = d.month % 12 + 1
-        d = d.replace(year=d.year + (d.month == 12), month=m)
+        n += 1
     return out
 
 
@@ -158,7 +193,7 @@ def chase(today: date | None = None) -> list[dict]:
         if not v:
             _abstain("chase", f"#{inv['number']} {name}", v, d)
             continue
-        habit = payment_habit(inv["client"], book)
+        habit = payment_habit(inv, book)
         req = approvals.propose(
             "send_email", {"to": inv["contact"], "subject": d["subject"], "body": d["body"],
                            "invoice": str(inv["number"]), "step": name},
