@@ -1,7 +1,7 @@
 """Reaching the owner on their phone: a Telegram bot with Yes / No buttons.
 
 Optional. Without a bot token the web dashboard is the only place to decide,
-which is also how judges and first-time users try Kept.
+which is also how first-time users try Kept.
 """
 from __future__ import annotations
 

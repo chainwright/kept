@@ -15,10 +15,10 @@ builder actually goes through. Times are from our notes on Oct 24, 2026.
   should be asked. We switched it on, and it became part of our privacy story.
 
 **What needs work**
-- **A card is required before hackathon credits can be used.** The FAQ says promo credits come
+- **A card is required before promo credits can be used.** The FAQ says promo credits come
   through a form and the Builders Program, but the console shows a mandatory "Billing details"
   screen (address + card) before anything else. Builders who expect "free credits" are surprised
-  here. A line on the Devpost resources page ("you'll need to add a card; it's a $0 authorization")
+  here. A line on the onboarding resources page ("you'll need to add a card; it's a $0 authorization")
   would remove the surprise.
 - **The promo-code form is easy to miss.** The "Fill out this form" link opens nebius.com/promo-code,
   where the first thing that renders is a newsletter sign-up; the real promo form loads later inside

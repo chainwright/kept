@@ -3,13 +3,12 @@
 **An always-on operator for one-person businesses. It remembers every promise you make,
 checks its own work, and does nothing that reaches another person until you say Yes.**
 
-Built for the Nebius × NVIDIA Global AI Hackathon, Personal AI track.
 Runs on **Nebius Token Factory** with **NVIDIA Nemotron**: Nemotron 3 Nano, Super and Ultra, and
 Nemotron 3.5 Super VL for photos, each routed to the work it's right for.
 Nebius retired the Nemotron 3 serverless models on 21 Dec 2026, so the live demo now runs on Nemotron 3.5
-Lightning (sorting) and Nemotron 3.5 Super VL (everything else); the submitted version is tagged `hackathon-submission`.
+Lightning (sorting) and Nemotron 3.5 Super VL (everything else).
 
-**Try it:** https://kept-operator.netlify.app (wakes the free server, then opens the demo) ·
+**Try it:** https://kept-operator.netlify.app (opens the live demo) ·
 **Video (2 min):** https://youtu.be/eoE-GSTKIcA
 
 ![Both sides: Alex's kitchen website on the left, Alex's phone with Kept on the right](docs/both-sides.jpg)
@@ -27,9 +26,9 @@ returning clients), 3 runs in a row, 120 / 120 right and 404 / 404 checks; Alex'
 
 ---
 
-## A personal AI, in the track's own words
+## What a personal AI should be, and how Kept does it
 
-| Personal AI asks for | In Kept |
+| A personal AI should be | In Kept |
 |---|---|
 | always-on | sorts new mail every hour (off in the hosted demo, which holds one recorded morning); runs the whole morning (promises, money, offers, the brief) before the owner is up |
 | private, data under your control | plain files on your own server; Token Factory with zero data retention; nothing leaves without your Yes |

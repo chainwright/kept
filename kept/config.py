@@ -60,7 +60,7 @@ class Settings:
     owner_name: str = field(default_factory=lambda: _env("KEPT_OWNER_NAME", "Alex"))
     timezone: str = field(default_factory=lambda: _env("KEPT_TZ", "America/Los_Angeles"))
     # demo mode: outgoing mail lands in data/outbox instead of a real SMTP server,
-    # so anyone (including judges) can press "Yes" without emailing a stranger
+    # so anyone trying the demo can press "Yes" without emailing a stranger
     demo: bool = field(default_factory=lambda: _env("KEPT_DEMO", "1") == "1")
     daily_budget_usd: float = field(default_factory=lambda: float(_env("KEPT_DAILY_BUDGET_USD", "1.00")))
     smtp_host: str = field(default_factory=lambda: _env("SMTP_HOST"))
