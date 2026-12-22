@@ -41,6 +41,12 @@ def clock(hhmm: str) -> str:
     return f"{hh - 12 if hh > 12 else hh}:{mm:02d} {'pm' if hh >= 12 else 'am'}"
 
 
+def _hm(t: str) -> str:
+    """"9:30" and "09:30" are one time."""
+    hh, mm = t.split(":")
+    return f"{int(hh):02d}:{mm}"
+
+
 def _busy(day: date) -> list[dict]:
     return [e for e in load()["events"] if e["date"] == day.isoformat()]
 
@@ -53,10 +59,10 @@ def free_slots(n: int = 3, start: date | None = None, horizon: int = 10) -> list
     for i in range(horizon):
         d = start + timedelta(days=i)
         times = rules["saturday"] if d.weekday() == 5 else rules["sunday"] if d.weekday() == 6 else rules["weekday"]
-        taken = {e["time"] for e in _busy(d) if e.get("time")}
+        taken = {_hm(e["time"]) for e in _busy(d) if e.get("time")}
         if any(e.get("all_day_visits_off") for e in _busy(d)):
             continue
-        free = [t for t in times if t not in taken]
+        free = [t for t in times if _hm(t) not in taken]
         if free:
             out.append({"date": d.isoformat(), "time": free[0], "label": f"{d:%A}, {d:%b} {d.day} at {clock(free[0])}"})
         if len(out) >= n:
@@ -80,7 +86,7 @@ def match_pick(addr: str, text: str) -> dict | None:
         d = datetime.fromisoformat(s["date"]).date()
         names = (WEEKDAYS[d.weekday()], f"{d:%b} {d.day}".lower(), f"{d:%B} {d.day}".lower())
         # the day has to be named in a clause that doesn't turn it down: "Wednesday doesn't work" is a no
-        clauses = [c for c in _clauses(t) if any(n in c for n in names)]
+        clauses = [c for c in _clauses(t) if any(re.search(rf"\b{n}(?!\d)", c) for n in names)]  # "Jan 1" is not in "Jan 14"
         if clauses and not all(_declines(c) for c in clauses):
             hits.append((any(_time_named(c, s["time"]) for c in clauses if not _declines(c)), s))
     if not hits:
@@ -107,14 +113,24 @@ def _time_named(t: str, hhmm: str) -> bool:
     hh, mm = (int(x) for x in hhmm.split(":"))
     h12 = hh - 12 if hh > 12 else hh
     suffix = "pm" if hh >= 12 else "am"
-    if hhmm in t or f"{h12}:{mm:02d}" in t:
+    if any(re.search(rf"(?<!\d){x}(?!\d)", t) for x in (hhmm, f"{h12}:{mm:02d}")):
         return True
     return mm == 0 and bool(re.search(rf"\b{h12}\s*{suffix}\b", t))
 
 
-def book(slot: dict, who: str, addr: str, what: str) -> dict:
+def book(slot: dict, who: str, addr: str, what: str) -> dict | None:
+    """Book it, or None when it can't be: the same times are offered to several clients, and between the offer and
+    the answer another client may have taken this one, the day may have passed, or the owner may have closed it."""
     with locked():
         cal = load()
+        if slot["date"] < date.today().isoformat():
+            return None
+        for e in _busy(date.fromisoformat(slot["date"])):
+            if e.get("all_day_visits_off"):
+                return None
+            if e.get("time") and _hm(e["time"]) == _hm(slot["time"]):
+                # the same client saying yes again already has it
+                return e if (e.get("contact") or "").lower() == addr.lower() else None
         ev = {"id": uuid.uuid4().hex[:8], "date": slot["date"], "time": slot["time"], "kind": "visit",
               "who": who, "contact": addr.lower(), "what": what, "booked": now_iso()}
         cal["events"].append(ev)

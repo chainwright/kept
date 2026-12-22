@@ -16,26 +16,43 @@ from .store import locked, now_iso, read_json, read_notes, write_json
 FILE = "estimates.json"
 
 
-def guide() -> dict[str, int]:
+def _price(raw: str) -> int | float:
+    v = float(raw.replace(",", ""))
+    return int(v) if v == int(v) else v
+
+
+def usd(v: int | float) -> str:
+    """$1,200 for whole dollars, $35.50 when the price has cents."""
+    return f"${v:,}" if v == int(v) else f"${v:,.2f}"
+
+
+def guide() -> dict[str, int | float]:
     """{'cabinets, mid-range painted mdf': 1100, ...} from the '## Price guide' section."""
     sec = read_notes().split("## Price guide")[-1].split("\n## ")[0] if "## Price guide" in read_notes() else ""
     out = {}
     for line in sec.splitlines():
-        m = re.match(r"-\s*(.+?):\s*\$([\d,]+)", line.strip())
+        m = re.match(r"-\s*(.+?):\s*\$(\d[\d,]*(?:\.\d+)?)", line.strip())
         if m:
-            out[m.group(1).strip().lower()] = int(m.group(2).replace(",", ""))
+            out[m.group(1).strip().lower()] = _price(m.group(2))
     return out
 
 
-def _pick(g: dict, prefix: str, material: str) -> tuple[str, int] | None:
+def _pick(g: dict, prefix: str, material: str) -> tuple[str, int | float] | None:
+    """The row their material names. A word that several rows share ("polished") says little and a word only one
+    row has ("quartz") says a lot, so each match weighs one over the number of rows it appears in."""
     rows = [(k, v) for k, v in g.items() if k.startswith(prefix)]
     if not rows:
         return None
-    mat = (material or "").lower()
-    for k, v in rows:
-        if mat and any(w in k for w in re.findall(r"[a-z]{3,}", mat)):
-            return k, v
-    return rows[0]  # the first line in each group is the mid-range default
+    said = set(re.findall(r"[a-z]{3,}", (material or "").lower()))
+
+    def same(a: str, b: str) -> bool:  # tile / tiles, paint / painted
+        return a == b or (min(len(a), len(b)) >= 4 and (a.startswith(b) or b.startswith(a)))
+
+    words = {k: set(re.findall(r"[a-z]{3,}", k)) for k, _ in rows}
+    hits = {w: [k for k in words if any(same(w, x) for x in words[k])] for w in said}
+    score = {k: sum(1 / len(ks) for ks in hits.values() if k in ks) for k in words}
+    # max() keeps the first of equals, and the first line in each group is the mid-range default
+    return max(rows, key=lambda r: score[r[0]])
 
 
 def _num(x, add_up: bool = False) -> float | None:
@@ -43,7 +60,7 @@ def _num(x, add_up: bool = False) -> float | None:
     (counts add up). Anything else is None, never a crash."""
     if isinstance(x, (int, float)):
         return float(x) if x > 0 else None
-    nums = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", str(x or ""))]
+    nums = [float(n.replace(",", "")) for n in re.findall(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?", str(x or ""))]
     if not nums:
         return None
     v = sum(nums) if add_up else nums[0]
@@ -96,7 +113,8 @@ def preliminary(job: str, sizes: dict, material: str = "", counter: str = "", sp
     else:
         return None
     mid = sum(l["total"] for l in lines)
-    low, high = int(math.floor(mid * 0.9 / 100) * 100), int(math.ceil(mid * 1.1 / 100) * 100)
+    step = 100 if mid >= 1000 else 10  # to the nearest hundred, but a $80 job doesn't start "from $0"
+    low, high = int(math.floor(mid * 0.9 / step) * step), int(math.ceil(mid * 1.1 / step) * step)
     return {"low": low, "high": high, "mid": mid, "lines": lines,
             "used": {k: _num(sizes.get(k), add_up=(k == "doors_and_drawers")) for k in
                      ("cabinet_run_ft", "doors_and_drawers", "countertop_sqft", "backsplash_sqft")
@@ -117,8 +135,10 @@ def payment_plan(total: int) -> dict | None:
     t = plan_terms()
     if not t or total < t["min"]:
         return None
-    deposit = int(round(total * t["pct"] / 100 / 10) * 10)
-    monthly = int(math.ceil((total - deposit) / t["months"] / 5) * 5)
+    # equal monthly payments in whole dollars; the few dollars that don't divide go up front, so the plan
+    # adds up to the price and never to more
+    monthly = int((total - math.ceil(total * t["pct"] / 100)) // t["months"])
+    deposit = total - monthly * t["months"]
     return {"total": total, "deposit": deposit, "monthly": monthly, "months": t["months"], "pct": t["pct"]}
 
 

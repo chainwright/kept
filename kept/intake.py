@@ -17,7 +17,7 @@ from __future__ import annotations
 import math
 import re
 
-from . import schedule
+from . import estimate, schedule
 from .agent import _abstain, _msgs, note, read_notes_owner, sender
 from .llm import router
 from .store import read_notes
@@ -144,8 +144,6 @@ COMMERCIAL = re.compile(r"\b(cafe|café|coffee|restaurant|bakery|bar|clinic|dent
 
 def assess(m: dict, photo: dict | None = None, has_contract: bool = False, web: dict | None = None,
            kind: str = "lead") -> dict:
-    from . import estimate
-
     name, addr = sender(m)
     # a pick of an offered time is read and booked by code, whatever the model says about the job
     picked = schedule.match_pick(addr, m["body"])
@@ -211,8 +209,13 @@ def assess(m: dict, photo: dict | None = None, has_contract: bool = False, web: 
         out["off_topic"] = True
         return out
     if picked:
-        out["booked"] = schedule.book(picked, name, addr, out["what"] or picked.get("for", "measuring visit"))
-        out["booked_label"] = picked["label"]
+        ev = schedule.book(picked, name, addr, out["what"] or picked.get("for", "measuring visit"))
+        if ev:
+            out.update(booked=ev, booked_label=picked["label"])
+        else:
+            slots = [{**s, "for": picked.get("for", "measuring visit")} for s in schedule.free_slots(3)]
+            schedule.offer(addr, slots)
+            out.update(slot_taken=picked["label"], slots=slots)
         return out
     if out["price_objection"]:
         last = estimate.last_for(addr)
@@ -324,6 +327,11 @@ def reply_rules(plan: dict) -> tuple[str, set[int], list[str]]:
     slot_text = "; ".join(s["label"] for s in slots)
     if slots:
         must.append("SLOTS")  # any one of the offered times, in any language
+    if plan.get("slot_taken"):
+        return (f"They picked {plan['slot_taken']}, but that time is no longer free. Say sorry plainly, "
+                "don't confirm it, and " + (f"offer one of these free times, exactly as written: {slot_text}."
+                                            if slots else "say Alex will write with new times.") + " No prices.",
+                allowed, must)
     if job == "small_repair" and plan.get("on_site"):
         return ("Alex is already working at their kitchen under the agreement: say Alex will see to it while on "
                 "site, and don't put a price on anything the agreement covers.", allowed, must)
@@ -344,10 +352,10 @@ def reply_rules(plan: dict) -> tuple[str, set[int], list[str]]:
             allowed.add(fp)
         est = plan.get("estimate")
         if est:
-            allowed |= {est["low"], est["high"], est["mid"]} | {l["price"] for l in est["lines"]} | {l["total"] for l in est["lines"]}
+            allowed |= {est["low"], est["high"], est["mid"]} | {int(round(l["price"])) for l in est["lines"]} | {l["total"] for l in est["lines"]}
             must.append(_num_forms(est["low"]) + "|" + _num_forms(est["mid"]))
             sizes = ", ".join(f"{v} {k.replace('_', ' ').replace('sqft', 'sq ft').replace('ft', 'ft')}" for k, v in est["used"].items())
-            parts = "; ".join(f"{l['what']}: {l['qty']} {l['unit']} x ${l['price']:,}" if l["unit"] else f"{l['what']}: ${l['price']:,}"
+            parts = "; ".join(f"{l['what']}: {l['qty']} {l['unit']} x {estimate.usd(l['price'])}" if l["unit"] else f"{l['what']}: {estimate.usd(l['price'])}"
                               for l in est["lines"])
             price_line = (f"Give a PRELIMINARY estimate of ${est['low']:,} to ${est['high']:,}, and show how it was worked "
                           f"out: sizes from {est['sizes_from']} ({sizes}); {parts}. Say clearly it's preliminary and the "

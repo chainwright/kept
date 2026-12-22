@@ -17,7 +17,7 @@
   }
   const fill = (el, ...kids) => { el.replaceChildren(); for (const c of kids.flat(Infinity)) if (c) el.append(c instanceof Node ? c : document.createTextNode(String(c))); return el; };
   const chip = (t, cls = "") => h("span", { class: `chip ${cls}`.trim() }, t);
-  const usd = (n) => "$" + Math.round(Number(n) || 0).toLocaleString("en-US");
+  const usd = (n) => { const v = Number(n) || 0, c = v % 1 ? 2 : 0; return "$" + v.toLocaleString("en-US", { minimumFractionDigits: c, maximumFractionDigits: c }); };
   const money = (n) => (Number(n) || 0) < 0.01 ? "$" + (Number(n) || 0).toFixed(4) : "$" + (Number(n) || 0).toFixed(2);
   const isoDate = (iso) => { const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number); return new Date(y, m - 1, d); };
   const fmtDay = (iso) => isoDate(iso).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
@@ -164,6 +164,7 @@
     if (pl && pl.job && !pl.off_topic && !pl.not_our_trade) {
       let next = null;
       if (pl.booked_label) next = h("span", null, chip("booked", "chip-ok"), ` Measuring visit ${pl.booked_label}, now in Alex's calendar.`);
+      else if (pl.slot_taken) next = h("span", null, chip("time gone", "chip-ask"), ` ${pl.slot_taken} is no longer free, so nothing was booked. The reply offers other times.`);
       else if (pl.payment_plan) next = h("span", null, chip("payment plan", "chip-ask"), ` ${pl.payment_plan.pct}% up front (${usd(pl.payment_plan.deposit)}), then ${pl.payment_plan.months} × ${usd(pl.payment_plan.monthly)}, on the ${usd(pl.payment_plan.total)} estimate.`);
       else if (pl.job === "small_repair") next = h("span", null, `Priced now: ${pl.hours} h at Alex's rate = ${usd(pl.price)} plus hardware.`);
       else if ((pl.slots || []).length) next = h("span", null, "Free measuring times from Alex's calendar: ", pl.slots.map((s) => s.label).join(" · "));

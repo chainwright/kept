@@ -91,7 +91,7 @@ def _bill_dates(bill: dict, start: date, end: date) -> list[date]:
     if bill.get("paid") or first > end:
         return []
     if bill.get("recurring") != "monthly":
-        return [first] if first >= start else []
+        return [max(first, start)]  # overdue and unpaid is still owed: count it today, the day it can be asked for
     # every occurrence is counted from the first billing day, never from the previous (possibly clamped)
     # one; start one month before the window so an old bill doesn't walk through years of history
     n = max(0, (start.year - first.year) * 12 + start.month - first.month - 1)
@@ -120,6 +120,8 @@ def forecast(days: int = 30, today: date | None = None) -> dict:
             events.append({"date": when, "amount": -b["amount"], "what": b["payee"], "kind": "out"})
     events.sort(key=lambda e: (e["date"], e["amount"]))  # same day: money out first, to be safe
     bal, low, timeline, short = book["balance"], (book["balance"], today), [], None
+    if bal < 0:
+        short = {"date": today.isoformat(), "gap": round(-bal, 2), "because": "the balance today"}
     for e in events:
         bal += e["amount"]
         timeline.append({**e, "date": e["date"].isoformat(), "balance": round(bal, 2)})

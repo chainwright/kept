@@ -52,8 +52,8 @@ def test_estimate_comes_from_sizes_and_the_price_guide_and_a_no_gets_a_payment_p
     fake([("say what job it is", {"job": "full_kitchen", "what": "too expensive", "price_objection": True})])
     plan2 = intake.assess(_m("That's way more than we can afford right now."))
     pp = plan2["payment_plan"]
-    assert pp["deposit"] == round(est["mid"] * 0.3 / 10) * 10 and pp["months"] == 12
-    assert pp["deposit"] + pp["monthly"] * 12 >= est["mid"]
+    assert 0 <= pp["deposit"] - est["mid"] * 0.3 < 12 and pp["months"] == 12
+    assert pp["deposit"] + pp["monthly"] * 12 == est["mid"]
     rules2, allowed2, must2 = intake.reply_rules(plan2)
     assert pp["monthly"] in allowed2 and "payment plan" in rules2
 

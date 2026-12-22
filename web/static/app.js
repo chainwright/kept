@@ -1658,6 +1658,7 @@
       else if ((pl.slots || []).length) next = h("span", null, "Needs a measuring visit. Free times from Alex's calendar: ",
         pl.slots.map((x) => x.label).join(" · "), pl.from_price ? `. Starts from ${usd(pl.from_price)} (Alex's price list).` : ".");
       else if (pl.on_site) next = h("span", null, "Alex is already working at this kitchen and can measure there.");
+      if (pl.slot_taken) next = h("span", null, chip("time gone", "chip-ask"), ` ${pl.slot_taken} is no longer free, so nothing was booked. The reply offers other times.`);
       if (pl.payment_plan) next = h("span", null, chip("payment plan", "chip-ask"),
         ` On the ${usd(pl.payment_plan.total)} estimate: ${pl.payment_plan.pct}% up front (${usd(pl.payment_plan.deposit)}), then ${pl.payment_plan.months} × ${usd(pl.payment_plan.monthly)} a month, in the contract.`);
       const est = pl.estimate && !pl.payment_plan ? pl.estimate : null;
