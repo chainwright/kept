@@ -145,9 +145,31 @@ def payment_plan(total: int) -> dict | None:
 def remember(addr: str, est: dict, job: str) -> None:
     with locked():
         rows = read_json(FILE, {})
-        rows[addr.lower()] = {**est, "job": job, "ts": now_iso()}
+        new = {**est, "job": job, "ts": now_iso()}
+        # one estimate per project: a backsplash priced later must not stand in for the countertop
+        rows[addr.lower()] = {**new, "by_job": {**_by_job(rows.get(addr.lower())), job: new}}
         write_json(FILE, rows)
+
+
+def _by_job(row: dict | None) -> dict:
+    if not row:
+        return {}
+    return row.get("by_job") or {row.get("job", ""): row}  # rows written before estimates were kept per project
 
 
 def last_for(addr: str) -> dict | None:
     return read_json(FILE, {}).get(addr.lower())
+
+
+def for_project(addr: str, named: set[str]) -> tuple[dict | None, list[str]]:
+    """The estimate this email is about, or (None, projects on file) when it isn't certain which one.
+    `named` holds the projects their own words name; nothing named is only clear when one estimate exists."""
+    on_file = _by_job(last_for(addr))
+    if len(on_file) == 1:
+        (job, est), = on_file.items()
+        # a whole kitchen (or a cafe) includes its counter and backsplash; a backsplash doesn't include the counter
+        if not named or named == {job} or job in ("full_kitchen", "commercial"):
+            return est, []
+    elif len(named) == 1 and (job := next(iter(named))) in on_file:
+        return on_file[job], []
+    return None, list(on_file)

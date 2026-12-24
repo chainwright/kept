@@ -1,5 +1,7 @@
 from datetime import date, timedelta
 
+import pytest
+
 from kept import intake, ledger, schedule
 from kept.seed import seed
 
@@ -83,3 +85,64 @@ def test_sizes_written_as_words_dont_crash_and_counts_add_up():
     assert estimate._num("not sure") is None
     est = estimate.preliminary("fronts", {"doors_and_drawers": "8 upper doors, 6 lower doors, 4 drawers"})
     assert est["mid"] == 18 * 250
+
+
+def _two_estimates(fake):
+    """One customer, a $9,000 countertop, then a $5,000 backsplash. Both are over the $4,500 a payment plan starts from."""
+    from kept import estimate
+    seed(force=True)
+    for mid, job in ((9000, "countertop"), (5000, "backsplash")):
+        estimate.remember("jo@example.com", {"low": mid - 50, "high": mid + 50, "mid": mid, "lines": []}, job)
+    # the model names the wrong project on purpose: it must not matter
+    fake([("say what job it is", {"job": "backsplash", "what": "payment plan", "price_objection": True})])
+
+
+@pytest.mark.parametrize("body,total", [
+    ("Could we have a payment plan for the countertop?", 9000),
+    ("The counters are too expensive for us at once, can we pay monthly?", 9000),
+])
+def test_a_payment_plan_is_for_the_project_they_name(fake, body, total):
+    _two_estimates(fake)
+    plan = intake.assess(_m(body))
+    assert plan["estimate"]["mid"] == total and plan["payment_plan"]["total"] == total
+
+
+@pytest.mark.parametrize("body", [
+    "That's too much for us right now.",
+    "The countertop and the backsplash together are too much for us.",
+    "The new cabinet fronts are too expensive.",
+    "We can't handle that price, it's too much.",
+])
+def test_when_the_project_is_not_certain_kept_asks_and_names_no_amount(fake, body):
+    _two_estimates(fake)
+    plan = intake.assess(_m(body))
+    assert "payment_plan" not in plan and "estimate" not in plan and set(plan["which_estimate"]) == {"countertop", "backsplash"}
+    rules, allowed, must = intake.reply_rules(plan)
+    assert not allowed and "the countertop" in rules and "the backsplash" in rules and "$" not in rules
+
+
+def test_the_subject_names_the_project_when_the_email_does_not(fake):
+    _two_estimates(fake)
+    plan = intake.assess({**_m("That's too much for us right now."), "subject": "Re: your countertop estimate"})
+    assert plan["estimate"]["mid"] == 9000
+
+
+def test_one_estimate_is_not_used_for_another_project_but_a_whole_kitchen_covers_its_parts(fake):
+    from kept import estimate
+    seed(force=True)
+    fake([("say what job it is", {"job": "countertop", "what": "too much", "price_objection": True})])
+    estimate.remember("jo@example.com", {"low": 550, "high": 650, "mid": 600, "lines": []}, "backsplash")
+    assert intake.assess(_m("The countertop is too expensive."))["which_estimate"] == ["backsplash"]
+    estimate.remember("ann@example.com", {"low": 11500, "high": 14100, "mid": 12800, "lines": []}, "full_kitchen")
+    assert intake.assess(_m("The countertop is too expensive.", "Ann <ann@example.com>"))["payment_plan"]["total"] == 12800
+
+
+def test_estimates_saved_before_the_change_still_work(fake):
+    from kept import estimate
+    from kept.store import write_json
+    seed(force=True)
+    fake([("say what job it is", {"job": "countertop", "what": "too much", "price_objection": True})])
+    write_json(estimate.FILE, {"jo@example.com": {"low": 8900, "high": 9100, "mid": 9000, "lines": [], "job": "countertop", "ts": "2026-12-20T10:00:00"}})
+    assert intake.assess(_m("Too much for us."))["payment_plan"]["total"] == 9000
+    estimate.remember("jo@example.com", {"low": 550, "high": 650, "mid": 600, "lines": []}, "backsplash")
+    assert intake.assess(_m("The countertop is too much."))["payment_plan"]["total"] == 9000

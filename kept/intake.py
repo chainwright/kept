@@ -75,6 +75,14 @@ WORD_JOBS = [(re.compile(r"\b(hinge|handle|latch|knob|runner|drawer (fell|is loo
              (re.compile(r"\bcounter ?tops?\b|\bcounters?\b(?! ?(offer|argument))", re.I), "countertop"),
              (re.compile(r"\b(cabinet )?fronts\b|new (cabinet )?doors\b|refac", re.I), "fronts"),
              (re.compile(r"\b(new|whole|full|redo|remodel\w*) (a |the |our |my )?(kitchen|kich\w*|kitc\w*)\b|kitchen (remodel|renovation|update)", re.I), "full_kitchen")]
+PROJECT = {"backsplash": "the backsplash", "countertop": "the countertop", "fronts": "the new cabinet fronts",
+           "full_kitchen": "the whole kitchen", "commercial": "the commercial job"}
+
+
+def _projects_named(text: str) -> set[str]:
+    return {j for rx, j in WORD_JOBS if j in PROJECT and rx.search(text or "")}
+
+
 KITCHEN_WORDS = re.compile(
     r"kitchen|cabinet|counter|backsplash|splash|drawer|hinge|handle|door|tile|sink|faucet|remodel|renovat|repair|fix|"
     r"broken|loose|quote|estimate|visit|measur|price|cost|wood|shelf|shelves|pantry|island|install|replace|build|"
@@ -218,7 +226,10 @@ def assess(m: dict, photo: dict | None = None, has_contract: bool = False, web: 
             out.update(slot_taken=picked["label"], slots=slots)
         return out
     if out["price_objection"]:
-        last = estimate.last_for(addr)
+        # their words decide, not the model's guess at the job; the subject line only when the email names nothing
+        last, unsure = estimate.for_project(addr, _projects_named(m["body"]) or _projects_named(m.get("subject", "")))
+        if unsure:
+            out["which_estimate"] = unsure
         if last:
             out["estimate"] = last
             out["payment_plan"] = estimate.payment_plan(int(last["mid"]))
@@ -321,6 +332,12 @@ def reply_rules(plan: dict) -> tuple[str, set[int], list[str]]:
                     f"${pp['total']:,}. Also mention a cheaper path if it helps (new fronts and a countertop on the "
                     "existing cabinets instead of a whole new kitchen), without putting a number on it; Alex can price "
                     "it at the visit. Use no other dollar amounts than these.", allowed, must)
+        if plan.get("which_estimate"):
+            have = " and ".join(PROJECT.get(j, "their project") for j in plan["which_estimate"])
+            return (f"They write about the price, and it isn't certain which project they mean. Alex has given them an "
+                    f"estimate for {have}. Be kind and brief: ask which project they'd like a payment plan or a cheaper "
+                    "way for, and say the numbers will follow as soon as they answer. Name no amounts at all.",
+                    allowed, must)
         return ("They say it's too much. Be kind; offer to look for a cheaper way (new fronts on the existing "
                 "cabinets, or doing it in stages) at the visit. Don't name new numbers.", allowed, must)
     slots = plan.get("slots") or []
