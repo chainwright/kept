@@ -156,6 +156,21 @@ def near_day(month: int, day: int, today: date) -> date:
     return min(days, key=lambda d: abs((d - today).days))
 
 
+_OUTLOOK = re.compile(r"^[ \t]*(?:-{2,}\s*Original Message\s*-{2,}|_{10,}\s*From:|From:[^\n]*\n\s*(?:Sent|Date):)", re.I | re.M)
+_WROTE = re.compile(r"^(?!>)[^\n]*\b20\d\d\b[^\n]*(?:\n(?!>)[^\n]+)?:[ \t]*\n+(?=[ \t]*>)", re.M)   # "On Fri, Dec 25, 2026 ... wrote:"
+
+
+def own_words(text: str) -> str:
+    """What this person wrote, without the older letters quoted around it. A reply carries Alex's own letter along:
+    "Tuesday works" came with "Monday, Tuesday or Wednesday" below it, and Monday was booked. A letter that is nothing
+    but a quote stays as it is."""
+    text = text or ""
+    m = _OUTLOOK.search(text)   # everything under this header is older
+    mine = text[:m.start()] if m and text[:m.start()].strip() else text
+    mine = "\n".join(x for x in _WROTE.sub("\n", mine).splitlines() if not x.lstrip().startswith(">"))
+    return mine.strip() or text.strip()
+
+
 def dates_in(text: str, today: date) -> list[date]:
     text = plain(text)
     found = []

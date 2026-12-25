@@ -156,7 +156,8 @@ def test_a_real_mailbox_is_answered(fake, monkeypatch):
         def login(self, *a): pass
         def select(self, *a, **k): pass
         def logout(self): pass
-        def uid(self, what, a, b): return "OK", ([b"41 57"] if what == "search" else [(b"", raw[a])])
+        def response(self, what): return what, [b"1"]
+        def uid(self, what, a, b): return "OK", ([b"41 57"] if what == "search" else [(b"1 (UID %s BODY[]<0> {9}" % n.encode(), raw[n.encode()]) for n in a.split(",")])
     monkeypatch.setattr(mail.imaplib, "IMAP4_SSL", Box)
     monkeypatch.setattr(mail.settings, "demo", False)
     monkeypatch.setattr(mail.settings, "smtp_host", "smtp.x.example")

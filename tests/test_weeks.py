@@ -85,7 +85,7 @@ def test_a_letter_that_came_since_the_last_sort_is_noticed_at_yes(day):
 
 def test_a_mailbox_that_does_not_answer_does_not_hold_the_yes_back(day, monkeypatch):
     a = draft("Hi Dana, thank you.")
-    monkeypatch.setattr(mail, "inbox", lambda *a: (_ for _ in ()).throw(OSError("timed out")) if a == (20,) else [])
+    monkeypatch.setattr(mail, "inbox", lambda *a, fresh=False: (_ for _ in ()).throw(OSError("timed out")) if fresh else [])
     assert approvals.decide(a["id"], True)["status"] == "done"
 
 

@@ -13,11 +13,13 @@ import re
 from . import approvals, ledger, schedule
 from .followups import SAID_NO
 from .store import journal, locked, read_json, write_json
+from .validators import own_words
 
 
 def turned_down(m: dict) -> bool:
     """A plain no. With a question in it ("...but could you fix a hinge?") it is still a conversation."""
-    return bool(SAID_NO.search(m["body"])) and "?" not in m["body"]
+    said = own_words(m["body"])
+    return bool(SAID_NO.search(said)) and "?" not in said
 
 
 def declined(addr: str) -> dict | None:

@@ -11,7 +11,7 @@ import uuid
 from datetime import date, datetime, timedelta
 
 from .store import journal, locked, now_iso, read_json, read_notes, write_json
-from .validators import dates_in
+from .validators import dates_in, own_words
 
 FILE = "calendar.json"
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
@@ -94,7 +94,7 @@ def match_pick(addr: str, text: str, written: date | None = None) -> dict | None
     """Which offered slot did they pick? Code reads the weekday and the time; anything vaguer stays unbooked.
     written: the day of a letter read late, whose "Monday" is the Monday after it, not the one after today."""
     offered = load().get("offered", {}).get(addr.lower()) or []
-    t = text.lower().replace("\u2019", "'")
+    t = own_words(text).lower().replace("\u2019", "'")
     hits = []
     for s in offered:
         d = datetime.fromisoformat(s["date"]).date()

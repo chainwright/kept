@@ -38,7 +38,7 @@ def look() -> None:
     from .tools import mail
     try:
         seen = set(read_json("seen_mail.json", []))
-        for m in mail.inbox(20):
+        for m in mail.inbox(20, fresh=True):
             if m["id"] not in seen:
                 heard(m)
     except Exception as e:

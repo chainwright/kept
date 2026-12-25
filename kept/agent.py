@@ -73,7 +73,7 @@ def triage_inbox() -> dict:
     from .parallel import pmap
 
     seen = set(read_json("seen_mail.json", []))
-    new = [m for m in mail.inbox(50) if m["id"] not in seen]
+    new = [m for m in mail.inbox(50, fresh=True) if m["id"] not in seen]
     from . import still_true
     for m in new:
         still_true.heard(m)   # from now on nothing written before this letter goes to them unnoticed
