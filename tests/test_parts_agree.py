@@ -243,3 +243,38 @@ def test_money_that_came_today_does_not_vanish():
     ledger.close(r["id"], "done", "she paid by check"); f = money.forecast()
     assert f["start"] == 1850 and not f["short"]
     book([inv(due=-2, paid=0)], [], 1000); assert money.forecast()["start"] == 1000  # the owner wrote both down today
+
+
+# ---- the same rules on the words real models used (live run, 25 Dec)
+@pytest.mark.parametrize("quote,due,yes", [
+    ("I'll send the revised quote by Wednesday, October 28.", "2026-10-28", True),
+    ("I will send you the colour samples tomorrow.", "2026-10-25", True),
+    ("I can do a free measuring visit Monday, Oct 26 at 5:30 pm, Tuesday, Oct 27 at 4:30 pm.", "2026-10-26", False),
+    ("I have these times: Tuesday, Oct 27 at 4:30 pm or Thursday, Oct 29 at 4:30 pm. Let me know which works, and I'll confirm.", "2026-10-27", False),
+    ("If you have measurements, send them along by Monday, November 2 and I'll tighten up the number.", "2026-11-02", False),
+])
+def test_only_a_day_alex_gives_himself_is_a_promise(quote, due, yes):
+    assert reply._gives_a_day({"quote": quote, "due": due, "when_words": "tomorrow" if "tomorrow" in quote else ""}, "Hi Dana, " + quote + " Alex", date(2026, 10, 24)) is yes
+
+def test_a_visit_moves_whatever_the_model_called_it():
+    s = lambda n, f: {"date": D(n), "time": "16:30", "label": "x", "for": f}
+    schedule.book(s(3, "measuring visit"), "Dana", "dana@x.example", "kitchen"); ledger.add("Dana attends the visit", who="Dana", contact="dana@x.example", due=D(3), direction="owed_to_me")
+    ev = schedule.book(s(6, "visit"), "Dana", "dana@x.example", "question")
+    assert ev["moved_from"] and [e["date"] for e in schedule.load()["events"]] == [D(6)] and {r["due"] for r in ledger.items("open")} == {D(6)}
+
+def test_the_quote_they_wait_for_is_one_row_however_it_is_called():
+    a = ledger.add("Send Maria the revised quote with the quartz countertop option", who="Maria Lopez", contact="maria@x.example", due=D(-1))
+    ledger.promised_in_reply("I'm behind on the revised quote and will send it by Monday", who="Maria Lopez", contact="maria@x.example", due=D(4), source="m", quote="q")
+    assert [(r["id"], r["due"]) for r in ledger.items("open")] == [(a["id"], D(4))]
+
+
+# ---- the turn of the year: from mid-December every visit offered in January read as last January and was held back
+def test_january_in_december_is_next_week():
+    from kept import validators as v
+    t = date(2026, 12, 29)
+    say = lambda s: v.honest_email(f"Hi Dana, {s}\n\nAlex", recipient_first="Dana", owner_first="Alex", today=t)
+    assert say("I can come Monday, January 4 at 4:30 pm.") and say("I'll send the quote by 1/5.")
+    assert not say("I'll send it by December 20.")          # that one has passed
+    assert not say("I'll come Tuesday, January 5th, or Friday, January 5.")  # the 5th is a Tuesday
+    assert v.resolve_when("by Jan 4", t) == date(2027, 1, 4) and v.resolve_when("by 1/5", t) == date(2027, 1, 5)
+    assert v.dates_in("since December 20", date(2027, 1, 3)) == [date(2026, 12, 20)]

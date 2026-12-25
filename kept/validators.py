@@ -142,6 +142,20 @@ def plain(text: str) -> str:
     return _ODD_SPACES.sub(" ", text or "")
 
 
+def near_day(month: int, day: int, today: date) -> date:
+    """A day written without its year is the nearest one: "January 4" said on December 29 is next week, not last
+    January, and "December 20" said on January 3 was two weeks ago. Raises ValueError when no such day exists."""
+    days = []
+    for y in (today.year - 1, today.year, today.year + 1):
+        try:
+            days.append(date(y, month, day))
+        except ValueError:  # February 29
+            pass
+    if not days:
+        raise ValueError(f"no day {month}/{day}")
+    return min(days, key=lambda d: abs((d - today).days))
+
+
 def dates_in(text: str, today: date) -> list[date]:
     text = plain(text)
     found = []
@@ -154,7 +168,7 @@ def dates_in(text: str, today: date) -> list[date]:
     for mon, d in re.findall(r"\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|"
                              r"sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.? (\d{1,2})\b", text, re.I):
         try:
-            found.append(date(today.year, _MONTHS[mon.lower()[:3]], int(d)))
+            found.append(near_day(_MONTHS[mon.lower()[:3]], int(d), today))
         except ValueError:
             pass
     return found
@@ -234,7 +248,7 @@ def _numeric_dates(words: str, today: date) -> list[date]:
     out = []
     for m, d in re.findall(r"\b(\d{1,2})/(\d{1,2})\b", words or ""):
         try:
-            out.append(date(today.year, int(m), int(d)))
+            out.append(near_day(int(m), int(d), today))
         except ValueError:
             pass
     return out
@@ -312,7 +326,7 @@ def wrong_weekdays(text: str, today: date) -> list[str]:
                 d = date.fromisoformat(m.group(6))
             else:
                 mon = (m.group(2) or m.group(5)).lower()[:3]
-                d = date(today.year, _MONTH_N[mon], int(m.group(3) or m.group(4)))
+                d = near_day(_MONTH_N[mon], int(m.group(3) or m.group(4)), today)
         except ValueError:
             continue
         if d.strftime("%A").lower() != wd:

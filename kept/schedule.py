@@ -118,6 +118,12 @@ def _time_named(t: str, hhmm: str) -> bool:
     return mm == 0 and bool(re.search(rf"\b{h12}\s*{suffix}\b", t))
 
 
+def _repair(x: dict) -> bool:
+    """A repair and a measuring visit are two errands. "visit" and "measuring visit" are one: which of the two words is
+    used depends on how the model read that email."""
+    return "repair" in (x.get("for") or "").lower()
+
+
 def book(slot: dict, who: str, addr: str, what: str) -> dict | None:
     """Book it, or None when it can't be: the same times are offered to several clients, and between the offer and
     the answer another client may have taken this one, the day may have passed, or the owner may have closed it."""
@@ -133,7 +139,7 @@ def book(slot: dict, who: str, addr: str, what: str) -> dict | None:
                 return e if (e.get("contact") or "").lower() == addr.lower() else None
         # a second pick for the same thing is a change of mind, not a second visit: Alex would drive to both
         old = next((e for e in cal["events"] if e.get("kind") == "visit" and (e.get("contact") or "").lower() == addr.lower()
-                    and e["date"] >= date.today().isoformat() and e.get("for") and e.get("for") == slot.get("for")), None)
+                    and e["date"] >= date.today().isoformat() and _repair(e) == _repair(slot)), None)
         if old:
             cal["events"].remove(old)
         ev = {"id": uuid.uuid4().hex[:8], "date": slot["date"], "time": slot["time"], "kind": "visit",
@@ -148,7 +154,8 @@ def book(slot: dict, who: str, addr: str, what: str) -> dict | None:
     from . import ledger
     if old:
         for r in ledger.items("open"):
-            if r.get("origin") == "calendar" and (r.get("contact") or "").lower() == addr.lower() and r.get("due") == old["date"]:
+            # Alex's own row and theirs ("Dana attends the visit on Monday")
+            if re.search(r"\bvisit\b", r["text"], re.I) and (r.get("contact") or "").lower() == addr.lower() and r.get("due") == old["date"]:
                 ledger.close(r["id"], "dropped", f"they picked another time: {slot['label']}")
     ledger.add(f"Measuring visit at {who.split(' ')[0]}'s kitchen, {slot['time']}", who=who, contact=addr,
                due=slot["date"], origin="calendar", direction="i_owe", quote=slot["label"])

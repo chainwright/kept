@@ -60,7 +60,7 @@ def test_spanish_weekdays_are_not_read_as_months():
     from datetime import date
     from kept.validators import dates_in
     assert dates_in("Puedo ir el martes 27 a las 16:30", date(2026, 10, 24)) == []
-    assert dates_in("on March 27 or Oct 30", date(2026, 10, 24)) == [date(2026, 3, 27), date(2026, 10, 30)]
+    assert dates_in("on March 27 or Oct 30", date(2026, 10, 24)) == [date(2027, 3, 27), date(2026, 10, 30)]
 
 
 def test_the_words_name_the_job_when_the_model_doesnt():

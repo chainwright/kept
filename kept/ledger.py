@@ -209,6 +209,7 @@ def move(item_id: str, due: str, event: str) -> None:
                 journal(f"'{r['text']}' moved to {due}: {event}")
 
 
+_PRICE = re.compile(r"\b(quote|estimate|proposal)\b", re.I)
 _FILLER = {"i", "ll", "will", "you", "by", "on", "to", "it", "for", "with", "and", "of", "send", "have", "get", "alex"}
 
 
@@ -221,7 +222,9 @@ def promised_in_reply(text: str, *, who: str, contact: str, due: str, source: st
         for r in items("open"):
             if direction(r) == "i_owe" and (r.get("contact") or "").lower() == contact.lower():
                 has = _without_parties(r["text"], who) - _FILLER
-                if len(words & has) >= 2 and len(words & has) >= 0.6 * min(len(words), len(has)):
+                if _PRICE.search(text) and _PRICE.search(r["text"]):
+                    near.append(r)  # they are waiting for one quote; how it's called differs
+                elif len(words & has) >= 2 and len(words & has) >= 0.6 * min(len(words), len(has)):
                     near.append(r)
         if len(near) == 1:
             move(near[0]["id"], due, "you told them a day")

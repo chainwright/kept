@@ -49,6 +49,17 @@ QUOTE_BY_DAY = re.compile(rf"\b(quote|estimate|price)\b[^.\n]{{0,60}}\b(by|befor
                           rf"|\b(quote|estimate)\b[^.\n]{{0,25}}\bon\s+{_DAY}", re.I)
 
 
+def _gives_a_day(p: dict, body: str, today: date) -> bool:
+    """"I'll send the quote by Tuesday" is a promise with a day. Offering visit times isn't ("I can come Monday or
+    Tuesday"), and neither is the day the client has ("send the photos by Friday and I'll take a look")."""
+    said = next((s for s in re.split(r"(?<=[.!?])\s+|\n+", body) if p["quote"][:40].lower() in s.lower()), p["quote"])
+    mine = re.search(r"\b(?:I|we)(?:'|\u2019)?(?:ll| will)\b(.*)", said, re.I | re.S)
+    if not mine or re.search(r"\b(visit|measure|measuring|come by|stop by|see you|which (?:time|day|one)|let me know)\b", said, re.I):
+        return False
+    return p["due"][:10] in {d.isoformat() for d in dates_in(mine.group(1), today)} or \
+        bool(p.get("when_words")) and p["when_words"].lower() in mine.group(1).lower()
+
+
 def thread(addr: str) -> list[dict]:
     """Every message between Alex and this address: theirs, Alex's sent replies, drafts waiting."""
     addr = addr.lower()
@@ -241,7 +252,7 @@ def draft_reply(m: dict, label: dict, scope_res: dict | None, web: dict | None =
                         v.add("the reply promises a date Alex usually misses, and the safer wording couldn't be checked")
                 # the days this email gives go on Alex's list the moment it is sent (a booked visit already is)
                 promised_days = [{"text": p["text"], "due": p["due"][:10], "quote": p["quote"], "who": name}
-                                 for p in pc.get("promises", []) if p.get("due") and not (plan or {}).get("booked_label")]
+                                 for p in pc.get("promises", []) if p.get("due") and _gives_a_day(p, body, today)]
             e["body"] = body
         if v or tries >= 3:
             break
