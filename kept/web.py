@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from . import agent, approvals, democlock, calibration, checkins, followups, growth, learn, ledger, media, memory_qa, money, offers, precheck, rescue, scope
 from .config import ROOT, TIERS, settings
-from .llm import ROUTES, BudgetExceeded, router
+from .llm import ROUTES, BudgetExceeded, ModelDown, router
 from .store import append_audit, now_iso, read_audit, read_json
 from .tools import mail, notify  # noqa: F401  (registers actions)
 
@@ -73,6 +73,16 @@ async def _budget(_, e: BudgetExceeded):
     """Any page that asks a model when the day's budget is spent gets the same plain answer."""
     from fastapi.responses import JSONResponse
     return JSONResponse({"detail": f"{e}. The demo has a small daily model budget; try again tomorrow."}, status_code=429)
+
+
+@app.exception_handler(ModelDown)
+async def _model_down(_, e: ModelDown):
+    """The model service is out: say whose problem it is, instead of blaming the visitor's email or a check."""
+    from fastapi.responses import JSONResponse
+    append_audit("model_down", error=str(e)[:300])
+    return JSONResponse({"detail": "The model service Kept runs on (Nebius) isn't answering right now, so Kept stopped here "
+                                   "and nothing was sent. The problem isn't on your side. Try again in a few minutes."},
+                        status_code=503)
 
 
 @app.exception_handler(Exception)
@@ -244,11 +254,17 @@ def run(job: str):
     if not _busy.acquire(blocking=False):
         raise HTTPException(409, "Kept is already working on something")
     try:
-        if settings.demo and job == "day" and _snapshot_meta():
+        recorded = settings.demo and job == "day" and bool(_snapshot_meta())
+        if recorded:
             # the recorded morning has already read this inbox; a live run starts from the fresh week
             from .seed import seed
             seed(force=True)
-        return {"job": job, "result": JOBS[job]()}
+        result = JOBS[job]()
+        if recorded and str(result.get("triage")).startswith("stopped"):
+            # nothing could be read: put the recorded morning back rather than leave the visitor an empty week
+            from . import snapshot
+            snapshot.restore()
+        return {"job": job, "result": result}
     finally:
         _busy.release()
 

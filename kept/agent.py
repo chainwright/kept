@@ -14,7 +14,7 @@ from typing import Any
 
 from . import approvals, ledger
 from .config import ROOT
-from .llm import BudgetExceeded, router
+from .llm import BudgetExceeded, ModelDown, router
 from .store import append_audit, journal, locked, now_iso, read_journal, read_json, read_notes, write_json
 from .tools import mail, notify
 from email.utils import parseaddr
@@ -75,7 +75,17 @@ def triage_inbox() -> dict:
     seen = set(read_json("seen_mail.json", []))
     new = [m for m in mail.inbox(50) if m["id"] not in seen]
     report = {"new": len(new), "commitments": [], "abstained": 0, "labels": {}}
-    for one in pmap(_triage_one, new):
+    def one_or_stop(m):
+        try:
+            return _triage_one(m)
+        except (BudgetExceeded, ModelDown) as e:
+            return e
+
+    stopped = None
+    for one in pmap(one_or_stop, new):
+        if isinstance(one, Exception):  # this email wasn't read; the ones that were are still saved below
+            stopped = stopped or one
+            continue
         if one["cls"] is None:
             report["abstained"] += 1
             continue
@@ -88,6 +98,9 @@ def triage_inbox() -> dict:
     labels = read_json("labels.json", {})
     labels.update(report["labels"])
     write_json("labels.json", labels)
+    if stopped:
+        journal(f"Stopped reading the inbox: {stopped}. Emails not read yet stay new and are read next time")
+        raise stopped
     journal(f"Triaged {report['new']} new emails, found {len(report['commitments'])} commitments")
     return report
 
@@ -101,7 +114,7 @@ def _triage_one(m: dict) -> dict:
             '"one_line": "<=15 words"}\n\n'
             f"From: {m['from']}\nSubject: {m['subject']}\n\n{m['body'][:3000]}", "triage"),
             purpose=f"triage {m['id']}", json_mode=True, max_tokens=200).json()
-    except BudgetExceeded:
+    except (BudgetExceeded, ModelDown):
         raise
     except Exception as e:
         _abstain("triage", m["subject"], Verdict(False, [f"model reply unusable: {e}"]))
@@ -179,6 +192,8 @@ def _extract_commitments(m: dict, kind: str = "", skip: list[str] | None = None)
             f"Today is {date.today().isoformat()} ({date.today():%A}). Empty lists are fine.\n\n"
             f"From: {m['from']}\nSubject: {m['subject']}\n\n{m['body'][:4000]}", "extract"),
             purpose=f"extract {m['id']}", json_mode=True, max_tokens=600).json()
+    except (BudgetExceeded, ModelDown):
+        raise  # not read: the email must stay unread, or the promises in it are lost
     except Exception as e:
         _abstain("extract", m["subject"], Verdict(False, [f"model reply unusable: {e}"]))
         return out
@@ -498,7 +513,7 @@ def run_day() -> dict:
     def guarded(name, fn):
         try:
             return fn()
-        except BudgetExceeded as e:
+        except (BudgetExceeded, ModelDown) as e:
             return f"stopped: {e}"
         except Exception as e:
             append_audit("job_failed", job=name, error=str(e)[:300])

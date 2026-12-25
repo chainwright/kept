@@ -34,6 +34,16 @@ class BudgetExceeded(RuntimeError):
     pass
 
 
+class ModelDown(RuntimeError):
+    """The model service didn't answer, so nothing was read or judged. Never the same thing as a reply that
+    failed a check: whoever is waiting is told whose problem it is, and an unread email stays unread."""
+
+
+# waits between tries. In the demo a person is watching, so it gives up in seconds, not minutes
+WAITS = (5, 10, 15, 20, 25)
+DEMO_WAITS = (3, 6)
+
+
 @dataclass
 class Reply:
     text: str
@@ -84,7 +94,8 @@ class NebiusBackend:
         # eval run 1: two jobs died on "Request timed out" — the SDK's 5 s connect timeout is too
         # tight for a home Wi-Fi line; reasoning calls can also take minutes, so allow both
         self.client = OpenAI(base_url=settings.nebius_base_url, api_key=settings.nebius_api_key,
-                             timeout=httpx.Timeout(240, connect=30), max_retries=3)
+                             timeout=httpx.Timeout(120, connect=10) if settings.demo else httpx.Timeout(240, connect=30),
+                             max_retries=1 if settings.demo else 3)
         self._models: list[str] | None = None
 
     def models(self) -> list[str]:
@@ -98,7 +109,7 @@ class NebiusBackend:
     def complete(self, model, messages, max_tokens, temperature, json_mode, thinking=True):
         import time as _time
 
-        from openai import APIStatusError, APITimeoutError, InternalServerError
+        from openai import APIConnectionError, APIStatusError, APITimeoutError
 
         kw: dict[str, Any] = {}
         if json_mode:
@@ -109,22 +120,22 @@ class NebiusBackend:
             kw["extra_body"] = {"chat_template_kwargs": {"enable_thinking": False}}
         # Token Factory had an intermittent 503 window on Oct 24 that outlasted the SDK's own
         # fast retries. We wait longer here so one flaky minute doesn't fail a whole morning.
-        last: Exception | None = None
-        for attempt in range(6):
+        waits = DEMO_WAITS if settings.demo else WAITS
+        for wait in (*waits, None):
             try:
                 r = self.client.chat.completions.create(
                     model=model, messages=messages, max_tokens=max_tokens,
                     temperature=temperature, **kw)
                 break
-            except (InternalServerError, APITimeoutError) as e:
-                last = e
+            except APIConnectionError as e:  # a timeout is one of these too
+                if wait is None or (settings.demo and isinstance(e, APITimeoutError)):
+                    raise ModelDown(f"no answer from the model service ({type(e).__name__})") from e
             except APIStatusError as e:
-                if e.status_code not in (500, 502, 503, 504, 429):
-                    raise
-                last = e
-            _time.sleep(min(30, 5 * (attempt + 1)))
-        else:
-            raise last  # type: ignore[misc]
+                if e.status_code in (400, 413, 422):
+                    raise  # our own request was wrong: not an outage
+                if wait is None or e.status_code not in (408, 409, 429) and e.status_code < 500:
+                    raise ModelDown(f"the model service answered HTTP {e.status_code}") from e
+            _time.sleep(wait)
         u, ch = r.usage, r.choices[0]
         return (ch.message.content or "",
                 getattr(u, "prompt_tokens", 0) or 0,

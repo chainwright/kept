@@ -14,6 +14,7 @@ import uuid
 from datetime import date
 
 from . import approvals, ledger
+from .llm import BudgetExceeded, ModelDown
 from .store import data_dir, locked, now_iso, read_audit, read_json, write_json
 
 # who a visitor can write as, and what Kept knows about each of them in the demo week
@@ -157,20 +158,26 @@ def handle(key: str, subject: str, body: str, name: str = "", email: str = "", i
         inbox = read_json("inbox.json", [])
         inbox.append(m)
         write_json("inbox.json", inbox)
-    if photo_path:
-        # the client's own photo is the "before" for this kitchen; Alex adds the "after" when the job is done
-        from .media import record
-        record(who, "before", photo_path, "photo the client sent")
     # while the email is read: a stranger is looked up on the web (Tavily), a photo is looked at (Nemotron VL)
     from concurrent.futures import ThreadPoolExecutor
     from . import research, vision
     is_new = addr not in {p["email"] for p in PEOPLE}
-    with ThreadPoolExecutor(max_workers=3) as ex:
-        looked = ex.submit(research.look_up, who, addr, body) if is_new and not research.known(addr) else None
-        seen = ex.submit(vision.describe, photo_path, body) if photo_path else None
-        one = _triage_one(m)
-        found = looked.result() if looked else research.known(addr)
-        photo = seen.result() if seen else None
+    try:
+        with ThreadPoolExecutor(max_workers=3) as ex:
+            looked = ex.submit(research.look_up, who, addr, body) if is_new and not research.known(addr) else None
+            seen = ex.submit(vision.describe, photo_path, body) if photo_path else None
+            one = _triage_one(m)
+            found = looked.result() if looked else research.known(addr)
+            photo = seen.result() if seen else None
+    except (BudgetExceeded, ModelDown):
+        # nobody read it: take the email back out, so sending it again doesn't leave two copies
+        with locked():
+            write_json("inbox.json", [x for x in read_json("inbox.json", []) if x["id"] != m["id"]])
+        raise
+    if photo_path:
+        # the client's own photo is the "before" for this kitchen; Alex adds the "after" when the job is done
+        from .media import record
+        record(who, "before", photo_path, "photo the client sent")
     with locked():
         seen = set(read_json("seen_mail.json", []))
         seen.add(m["id"])

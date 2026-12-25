@@ -1493,6 +1493,7 @@
       }
     } catch (e) {
       if (e.status === 409) toast("Kept is already working on something. Try again when it's done.", "info");
+      else if (e.status === 503) toast(e.message, "err");
       else if (e.status >= 500) toast(`That step failed on the server (${e.message}). Nothing was sent. If no Nebius API key is set yet, model steps can't run.`, "err");
       else toast(`That step failed: ${e.message}`, "err");
     } finally {
