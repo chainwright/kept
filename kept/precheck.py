@@ -54,7 +54,7 @@ def check(draft: str, to_name: str = "", already_promised: set[str] | None = Non
             if ok:
                 p["quote"] = ok
             v.merge(grounded([{"source": "draft", "quote": p["quote"]}], {"draft": draft}))
-            v.merge(plausible_due(p.get("due")))
+            v.merge(plausible_due(p.get("due"), today=today))
         if not v:
             _abstain("precheck", str(p)[:60], v, p)
             continue

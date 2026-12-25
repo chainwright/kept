@@ -52,6 +52,8 @@ def calendar(today: date) -> list[dict]:
             {"id": f"year-end-benefits-{yr}", "name": "year-end insurance benefits rush", "date": date(yr, 11, 15), "for": ["dental"]},
             {"id": f"new-year-{yr + 1}", "name": "New Year resolutions", "date": date(yr + 1, 1, 2), "for": ["fitness"]},
             {"id": f"valentines-{yr}", "name": "Valentine's Day", "date": date(yr, 2, 14), "for": ["bakery", "retail"]},
+            {"id": f"mothers-day-{yr}", "name": "Mother's Day", "date": _nth_weekday(yr, 5, 6, 2), "for": ["bakery", "retail"]},
+            {"id": f"back-to-school-{yr}", "name": "back to school", "date": date(yr, 8, 15), "for": ["retail", "dental"]},
             {"id": f"new-year-planning-{yr + 1}", "name": "new-year planning", "date": date(yr + 1, 1, 12), "for": ["all"]},
         ]
     return sorted([o for o in out if 10 <= (o["date"] - today).days <= 100], key=lambda o: o["date"])

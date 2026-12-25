@@ -138,8 +138,12 @@ def test_written_date_beats_the_weekday_next_to_it(words, want):
     assert resolve_when(words, date(2026, 12, 3)) == want
 
 
-def test_precheck_flags_a_weekday_that_does_not_match_the_date(fake):
+def test_precheck_flags_a_weekday_that_does_not_match_the_date(fake, monkeypatch):
     from kept import precheck
+    class Dec1(date):
+        @classmethod
+        def today(cls): return cls(2026, 12, 1)
+    monkeypatch.setattr(precheck, "date", Dec1)
     fake([("List every promise", {"promises": [{
         "text": "Alex will measure the countertop", "due": "2026-12-17",
         "when_words": "on Friday, December 17",

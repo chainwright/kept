@@ -66,3 +66,11 @@ def test_no_offer_to_someone_who_just_wrote():
     _, skipped = offers.candidates(date.today())
     why = {s["client"]: s["why_not"] for s in skipped}
     assert "Jordan Kim" in why  # Jordan wrote this week asking about the form fix
+
+
+def test_a_shop_has_an_occasion_in_spring_and_summer_too():
+    """The calendar used to end at Valentine's Day and start again before Black Friday."""
+    mid = date(2027, 3, 11)
+    got = [o for o in offers.calendar(mid) if "retail" in o["for"]]
+    assert [(o["name"], o["date"]) for o in got] == [("Mother's Day", date(2027, 5, 9))]
+    assert "back to school" in [o["name"] for o in offers.calendar(date(2027, 6, 1))]
