@@ -43,10 +43,11 @@ def nameable() -> list[str]:
 def not_now(client: str, contact: str, today: date) -> str | None:
     """The reasons to wait, checked by code."""
     book = money.load()
-    if any(i["client"] == client and not i.get("paid_on") and datetime.fromisoformat(i["due"]).date() < today
-           for i in book["invoices"]):
+    theirs = [i for i in book["invoices"] if (i.get("contact") or "").lower() == contact.lower()]
+    if any(not i.get("paid_on") and datetime.fromisoformat(i["due"]).date() < today
+           for i in theirs):
         return "they owe an overdue invoice"
-    if any(i["client"] == client and not i.get("paid_on") for i in book["invoices"]):
+    if any(not i.get("paid_on") for i in theirs):
         return "the project isn't finished and paid yet"
     mine = [r for r in ledger.open_sorted(today, which="i_owe") if (r.get("contact") or "").lower() == contact]
     if any(ledger.days_overdue(r, today) > 0 for r in mine):
@@ -57,7 +58,7 @@ def not_now(client: str, contact: str, today: date) -> str | None:
             and calibration.slip_days(r) is not None]
     if done and calibration.slip_days(sorted(done, key=lambda r: r["closed"])[-1]) > 0:
         return "the last thing you delivered them was late"
-    asked = [g for g in read_json(FILE, []) if g["client"] == client and g["kind"] == "ask"
+    asked = [g for g in read_json(FILE, []) if (g["contact"] == contact if g.get("contact") else g["client"] == client) and g["kind"] == "ask"
              and (today - datetime.fromisoformat(g["ts"][:10]).date()).days < ASK_EVERY_DAYS]
     if asked:
         return f"you asked them in the last {ASK_EVERY_DAYS} days"
@@ -158,7 +159,7 @@ def _ask(client: str, addr: str, m: dict, quote: str) -> dict | None:
     if req:
         with locked():
             rows = read_json(FILE, [])
-            rows.append({"client": client, "kind": "ask", "ts": now_iso(), "approval": req["id"]})
+            rows.append({"client": client, "contact": addr, "kind": "ask", "ts": now_iso(), "approval": req["id"]})
             write_json(FILE, rows)
         notify.ask(req)
     return req

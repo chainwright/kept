@@ -75,7 +75,7 @@ def preliminary(job: str, sizes: dict, material: str = "", counter: str = "", sp
     lines = []
 
     def add(label, unit_key, qty, unit_word):
-        # the client's own size, to a tenth: 24.6 sq ft is billed as 24.6, not 25 (an outside audit caught the round-up)
+        # the client's own size, to a tenth: 24.6 sq ft is billed as 24.6, not 25
         q = round(qty, 1)
         q = int(q) if q == int(q) else q
         lines.append({"what": label, "qty": q, "unit": unit_word, "price": g[unit_key],
@@ -155,6 +155,12 @@ def _by_job(row: dict | None) -> dict:
     if not row:
         return {}
     return row.get("by_job") or {row.get("job", ""): row}  # rows written before estimates were kept per project
+
+
+def worked_out(addr: str, job: str) -> dict | None:
+    """The estimate for this project that came from real sizes, not Alex's starting price."""
+    est = _by_job(last_for(addr)).get(job)
+    return est if est and est.get("lines") else None
 
 
 def last_for(addr: str) -> dict | None:

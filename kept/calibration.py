@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from . import ledger
+from .store import local_day
 
 # kinds of work, recognised from the promise text by keyword
 KINDS = {
@@ -45,7 +46,7 @@ def _d(s: str | None) -> date | None:
 
 def slip_days(row: dict) -> int | None:
     """Days late (positive) or early (negative) for a promise closed as done."""
-    due, closed = _d(row.get("due")), _d(row.get("closed"))
+    due, closed = _d(row.get("due")), _d(local_day(row.get("closed") or ""))
     if row.get("status") != "done" or not due or not closed or row.get("direction", "i_owe") != "i_owe":
         return None
     return (closed - due).days

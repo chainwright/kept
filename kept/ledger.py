@@ -105,6 +105,11 @@ def _add(text: str, *, who: str = "", due: str | None = None, source: str = "",
             if len(words) >= 2 and words == _without_parties(r["text"], r.get("who") or who):
                 return True
         # "Pay invoice #118" and "Priya pays invoice #118" are one promise
+        # but "send the W-9 for #118" and "send photos for #118" are two, and so are half of it and the rest
+        from .money import _PART, _PAYS
+        both = (text, r["text"])
+        if not all(_PAYS.search(t) for t in both) or len({frozenset(x.lower() for x in _PART.findall(t)) for t in both}) > 1:
+            return False
         refs = set(re.findall(r"#\s?(\d+)", text))
         return bool(refs) and refs == set(re.findall(r"#\s?(\d+)", r["text"])) and \
             (r.get("direction") or "i_owe") == direction
@@ -185,8 +190,44 @@ def add(*a, **k) -> dict:
 
 
 def close(*a, **k) -> dict:
+    from . import money
     with locked():
-        return _close(*a, **k)
+        row = _close(*a, **k)
+        money.settle(row)  # her payment arrived: the invoice is paid, not just the promise kept
+        return row
+
+
+def move(item_id: str, due: str, event: str) -> None:
+    """A new date the owner has told the other person about. The old one stays in the history."""
+    with locked():
+        rows = _all()
+        for r in rows:
+            if r["id"] == item_id and r["status"] == "open" and r.get("due") != due:
+                r.setdefault("history", []).append({"ts": now_iso(), "event": f"{event}: {due} (was {r.get('due')})"})
+                r["due"] = due
+                write_json(FILE, rows)
+                journal(f"'{r['text']}' moved to {due}: {event}")
+
+
+_FILLER = {"i", "ll", "will", "you", "by", "on", "to", "it", "for", "with", "and", "of", "send", "have", "get", "alex"}
+
+
+def promised_in_reply(text: str, *, who: str, contact: str, due: str, source: str, quote: str) -> dict:
+    """A day the owner gave in an email that went out. When it's the promise already on the list in other words
+    ("the revised quote" for "Send Maria the revised quote with quartz"), that row gets the new day."""
+    words = _without_parties(text, who) - _FILLER
+    with locked():
+        near = []
+        for r in items("open"):
+            if direction(r) == "i_owe" and (r.get("contact") or "").lower() == contact.lower():
+                has = _without_parties(r["text"], who) - _FILLER
+                if len(words & has) >= 2 and len(words & has) >= 0.6 * min(len(words), len(has)):
+                    near.append(r)
+        if len(near) == 1:
+            move(near[0]["id"], due, "you told them a day")
+            return get(near[0]["id"])
+        return add(text[:1].upper() + text[1:], who=who, contact=contact, due=due, source=source,
+                   origin="reply", quote=quote)
 
 
 def touch(*a, **k) -> None:

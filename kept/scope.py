@@ -13,13 +13,13 @@ from __future__ import annotations
 
 import math
 import re
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from . import approvals, calibration, ledger
 from .agent import _abstain, _msgs, read_notes_owner, sender
 from .llm import router
-from .store import data_dir, journal, locked, now_iso, read_json, read_notes, write_json
+from .store import data_dir, journal, local_day, locked, now_iso, read_json, read_notes, write_json
 from .tools import notify
 from .validators import Verdict, calendar_line, grounded, honest_email, one_of, plain, sendable_text, shape
 
@@ -67,10 +67,18 @@ def review(m: dict) -> dict | None:
             v.merge(grounded([{"source": "email", "quote": it["email_quote"]}], sources))
             if it["verdict"] != "unclear":
                 v.merge(grounded([{"source": "agreement", "quote": it["agreement_quote"]}], sources))
+        if v and it["verdict"] == "in_scope":
+            ended = _guarantee_ended(it["agreement_quote"], agreement, addr, name)
+            if ended:
+                it["verdict"], it["reason"] = "unclear", ended
         if v and it["verdict"] == "out_of_scope":
             need = min(2, len(_words(it["request"]))) or 1  # short requests ("add a blog page") have one key word
             already = next((x for x in promised if _overlap(it["request"], x["text"] + " " + x.get("quote", "")) >= need), None)
-            if already:  # the owner already said yes to this in their own promise; don't sell it twice
+            if already and _ABOUT_PRICE.search(already["text"]):
+                # a promised quote for the backsplash is not a promised backsplash: no second price, and no free work either
+                it["verdict"], it["owes_quote"] = "unclear", True
+                it["reason"] = f"not in the agreement; you already promised them the price: '{already['text']}'"
+            elif already:  # the owner already said yes to this in their own promise; don't sell it twice
                 it["verdict"], it["reason"] = "already_promised", f"already in your promises: '{already['text']}'"
         if v and it["verdict"] == "out_of_scope":
             lo, hi = it.get("hours_low"), it.get("hours_high")
@@ -84,7 +92,7 @@ def review(m: dict) -> dict | None:
             _abstain("scope", it.get("request", m["subject"])[:80] if isinstance(it, dict) else m["subject"], v, it)
             continue
         checked.append({k: it.get(k) for k in ("request", "email_quote", "verdict", "agreement_quote",
-                                                "reason", "hours_low", "hours_high", "price")})
+                                                "reason", "hours_low", "hours_high", "price", "owes_quote") if k != "owes_quote" or it.get(k)})
     extras = [c for c in checked if c["verdict"] == "out_of_scope"]
     proposal = _offer(m, name, addr, checked, extras, r.reasoning, agreement) if extras else None
     with locked():
@@ -95,6 +103,30 @@ def review(m: dict) -> dict | None:
     journal(f"Scope check on '{m['subject']}' from {name}: "
             + ", ".join(f"{c['request']} -> {c['verdict']}" for c in checked))
     return {"requests": checked, "proposal": proposal}
+
+
+_ABOUT_PRICE = re.compile(r"\b(quote|estimate|proposal|rates|pricing|price)\b", re.I)
+_FOR_DAYS = re.compile(r"\b(?:for|within)\s+(\d+)\s+(day|week|month|year)s?\s+(?:after|from|of)\b", re.I)
+
+
+def _guarantee_ended(quote: str, agreement: str, addr: str, name: str) -> str | None:
+    """"Fixing leaks for 60 days after completion" covers nothing on day 61. The model reads the sentence but not
+    the calendar, so code counts from the last finished work on record; with none on record the job is still
+    running and the line stands."""
+    norm = lambda t: re.sub(r"\s+", " ", t).strip(" .\"'").lower()
+    line = next((x for x in re.split(r"(?<=[.;])\s+|\n", agreement) if norm(quote) and norm(quote) in norm(x)), quote)
+    m = _FOR_DAYS.search(line)
+    if not m:
+        return None
+    done = [local_day(r["closed"]) for r in ledger.items() if r["status"] == "done" and r.get("closed")
+            and ((r.get("contact") or "").lower() == addr or (not r.get("contact") and r.get("who") == name))
+            and re.search(r"\b(install|finish|complete|build|replace|fit)", r["text"], re.I)]
+    if not done:
+        return None
+    span = int(m.group(1)) * {"day": 1, "week": 7, "month": 30, "year": 365}[m.group(2).lower()]
+    end = date.fromisoformat(max(done)) + timedelta(days=span)
+    return (f"the agreement covers this for {m.group(1)} {m.group(2).lower()}s, and by your records that ended on "
+            f"{end:%B} {end.day}; your call") if end < date.today() else None
 
 
 _STOP = {"the", "and", "for", "with", "page", "with", "that", "this", "your", "from", "send", "make", "add"}

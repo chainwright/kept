@@ -99,7 +99,8 @@ def _handle(said: str, pending_id: str | None = None) -> dict:
             who = _first(a["args"].get("to", "")) if a["kind"] == "send_email" else ""
             ok = done.get("status") == "done"
             return {**out, "decided": "yes", "approval": done,
-                    "say": (f"Sent to {who}." if who else "Done.") if ok else f"I tried, but it failed: {done.get('result')}"}
+                    "say": (f"Sent to {who}." if who else "Done.") if ok else f"I didn't send it: {done['note']}." if done.get("status") == "replaced"
+                    else f"I tried, but it failed: {done.get('result')}"}
         if a and v == "no":
             # a spoken no only holds the draft ("hold on" isn't "throw it away"); it stays on screen
             append_audit("voice_held", id=pending_id)

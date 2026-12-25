@@ -44,21 +44,23 @@ def candidates(today: date | None = None) -> list[dict]:
     for fx in f.get("fix", []):
         out.append({"id": f"invoice:{fx['invoice']}", "type": "overdue invoice", "who": fx["what"],
                     "amount": fx["amount"], "days_to_cash": 3,
-                    "detail": f"due {fx['due']}, expected {fx['expected']} at this client's usual pace"})
+                    "detail": (f"due {fx['due']}, expected {fx['expected']} at this client's usual pace" if fx["expected"] else
+                               f"due {fx['due']}, already later than this client usually pays")})
     proj = typical_project()
     for r in ledger.open_sorted(today, which="i_owe"):
         labels = read_json("labels.json", {})
         if labels.get(r.get("source", ""), {}).get("kind") == "lead":
             out.append({"id": f"lead:{r['id']}", "type": "open lead waiting on you", "who": r.get("who"),
                         "amount": proj, "days_to_cash": 21, "detail": r["text"], "contact": r.get("contact")})
-    hired = {i["client"] for i in money.load()["invoices"]}
+    hired = {(i.get("contact") or i["client"]).lower() for i in money.load()["invoices"]}
     quoted = {}
     for r in ledger.items():
         if r["status"] == "done" and re.search(r"\b(quote|estimate|rates)\b", r["text"], re.I) and r.get("contact"):
-            quoted[r["who"]] = r
-    for who, r in quoted.items():
+            quoted[r["contact"].lower()] = r
+    for addr, r in quoted.items():
+        who = r["who"]
         last = datetime.fromisoformat(r["closed"][:10]).date()
-        if who not in hired and (today - last).days >= DORMANT_DAYS:
+        if addr not in hired and (today - last).days >= DORMANT_DAYS:
             out.append({"id": f"revive:{r['id']}", "type": "quoted but never hired", "who": who,
                         "amount": proj, "days_to_cash": 30, "contact": r["contact"],
                         "detail": f"{r['text']} ({(today - last).days} days ago)"})
@@ -122,7 +124,8 @@ def plan(today: date | None = None) -> dict | None:
     for i, p in enumerate(prospects):
         cands.append({"id": f"prospect:{i}", "type": "new local business (lead card)", "who": p["business"],
                       "amount": typical_project(), "days_to_cash": 45, "detail": p["why"]})
-    gap = f["short"]
+    # the size of the gap is its lowest day, the date is its first: $50 found by the 3rd doesn't pay the rent on the 10th
+    gap = {**f["short"], "gap": f["deepest"]["gap"]}
     r = router.ask("judge", _msgs(
         f"{read_notes_owner()} will be ${gap['gap']:.0f} short on {gap['date']} ({gap['because']}). Rank the "
         "candidates below by how likely and how fast they bring money, and pick the steps that close the gap "

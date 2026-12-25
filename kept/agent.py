@@ -15,7 +15,7 @@ from typing import Any
 from . import approvals, ledger
 from .config import ROOT
 from .llm import BudgetExceeded, ModelDown, router
-from .store import append_audit, journal, locked, now_iso, read_journal, read_json, read_notes, write_json
+from .store import append_audit, journal, local_day, locked, now_iso, read_journal, read_json, read_notes, write_json
 from .tools import mail, notify
 from email.utils import parseaddr
 
@@ -136,7 +136,7 @@ def _triage_one(m: dict) -> dict:
             # the ledger: losing a promise is worse than tracking one too many (a visitor's "send me
             # the menu PDF by Thursday" was judged unclear and vanished)
             pending_decision = [r["email_quote"] for r in res.get("requests", [])
-                                if r["verdict"] == "out_of_scope"
+                                if (r["verdict"] == "out_of_scope" or r.get("owes_quote"))
                                 and not _reminded(r.get("email_quote", ""), m["body"])]
     if cls["kind"] != "noise":
         out["commitments"] = _extract_commitments(m, cls["kind"], skip=pending_decision)
@@ -233,15 +233,31 @@ def _extract_commitments(m: dict, kind: str = "", skip: list[str] | None = None)
 
 
 # --------------------------------------------------------------------------- follow-ups
+FOLLOW_UP_EVERY_DAYS = 4
+
+
+def _just_answered(today: date) -> set[str]:
+    """Promises an email went out about, or the owner said No to, in the last few days. Without this the same
+    nudge, or "sorry, it will arrive today", was drafted again every morning."""
+    out = set()
+    for a in approvals.recent(10000):
+        when = local_day(a.get("finished") or a.get("decided") or a["created"])
+        if a.get("ledger_id") and a["status"] in ("done", "rejected") and \
+                (today - date.fromisoformat(when)).days < FOLLOW_UP_EVERY_DAYS:
+            out.add(a["ledger_id"])
+    return out
+
+
 def follow_ups(limit: int = 3) -> list[dict]:
     """Draft replies for overdue or due-today promises (Super), checked before asking."""
     mails = {m["id"]: m for m in mail.inbox(50)}
     asked = []
     today = date.today()
+    quiet = _just_answered(today)
     for row in ledger.open_sorted(today):
         if len(asked) >= limit:
             break
-        if any(a.get("ledger_id") == row["id"] for a in approvals.pending()):
+        if row["id"] in quiet or any(a.get("ledger_id") == row["id"] for a in approvals.pending()):
             continue
         theirs = ledger.direction(row) == "owed_to_me"
         if theirs and re.search(r"invoice\s*#?\d+", row["text"], re.I):
@@ -371,7 +387,7 @@ def weigh_overload() -> dict | None:
     """When the week holds more promises than time, Ultra decides what to move and drafts
     the honest message. That message still needs the owner's Yes."""
     today = date.today()
-    busy = {a.get("ledger_id") for a in approvals.pending()}
+    busy = {a.get("ledger_id") for a in approvals.pending()} | _just_answered(today)
     # a promise that already has a message waiting for the owner's Yes is off the table:
     # two contradicting emails to the same person is worse than either one
     due_soon = [r for r in ledger.open_sorted(today) if r.get("due") and
@@ -423,7 +439,7 @@ def weigh_overload() -> dict | None:
         return None
     to = row["contact"]  # the address comes from the original email, never from the model
     req = approvals.propose(
-        "send_email", {"to": to, "subject": d["subject"], "body": d["body"]},
+        "send_email", {"to": to, "subject": d["subject"], "body": d["body"], "new_due": d["new_due"][:10]},
         summary=f"Ask {row.get('who')} to move '{row['text']}' to {d['new_due']}",
         why=d["reason"], checks=["picked from this week's promises", "new date is sane",
                                  "no template holes"], ledger_id=row["id"],
@@ -440,7 +456,8 @@ def _cash_line() -> dict | None:
     if not f["short"]:
         return {"ok": True, "lowest_balance": f["lowest"]}
     return {"ok": False, "short_on": f["short"]["date"], "gap": f["short"]["gap"], "because": f["short"]["because"],
-            "would_fix": [x["what"] for x in f.get("fix", [])]}
+            "lowest_point": f["deepest"],
+            ("would_fix" if f.get("fix_closes") else "would_help_but_not_enough"): [x["what"] for x in f.get("fix", [])]}
 
 
 def morning_brief() -> dict:

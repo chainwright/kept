@@ -1,4 +1,4 @@
-"""Third outside round (Dec 2026): a shared finish word priced quartz as laminate, two clients got one visit slot, an
+"""Third round of fixes (Dec 2026): a shared finish word priced quartz as laminate, two clients got one visit slot, an
 overdue bill fell out of the forecast. The rest are the same kinds of slip, found next to them."""
 from datetime import date, timedelta
 

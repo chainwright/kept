@@ -44,6 +44,16 @@ def now_iso() -> str:
     return now().isoformat(timespec="seconds")
 
 
+def local_day(ts: str) -> str:
+    """The calendar day a stored timestamp fell on where the owner is. Stamps are written in UTC, and half past
+    six in the evening in Portland is already tomorrow there."""
+    try:
+        t = datetime.fromisoformat(ts)
+    except ValueError:
+        return ts[:10]
+    return t.astimezone().date().isoformat() if t.tzinfo else ts[:10]
+
+
 def read_json(name: str, default: Any) -> Any:
     p = data_dir() / name
     with _lock:

@@ -29,9 +29,9 @@ SERVICE_LINE = {"fronts": "cabinet fronts", "countertop": "new countertop", "bac
                 "full_kitchen": "full kitchen remodel", "commercial": "cafe counters"}
 
 
-def _rate() -> int:
-    m = re.search(r"hourly rate:\s*\$?\s*(\d+)", read_notes(), re.I)
-    return int(m.group(1)) if m else 85
+def _rate() -> float:
+    m = re.search(r"hourly rate:\s*\$?\s*(\d+(?:\.\d+)?)", read_notes(), re.I)
+    return float(m.group(1)) if m else 85
 
 
 def _min_hours() -> int:
@@ -220,6 +220,8 @@ def assess(m: dict, photo: dict | None = None, has_contract: bool = False, web: 
         ev = schedule.book(picked, name, addr, out["what"] or picked.get("for", "measuring visit"))
         if ev:
             out.update(booked=ev, booked_label=picked["label"])
+            if ev.get("moved_from"):
+                out["moved_from"] = ev["moved_from"]
         else:
             slots = [{**s, "for": picked.get("for", "measuring visit")} for s in schedule.free_slots(3)]
             schedule.offer(addr, slots)
@@ -241,7 +243,7 @@ def assess(m: dict, photo: dict | None = None, has_contract: bool = False, web: 
     elif job == "small_repair":
         hours = d.get("repair_hours") or 1
         hours = min(6, max(_min_hours(), math.ceil(float(hours)))) if isinstance(hours, (int, float)) else _min_hours()
-        out.update(hours=hours, price=hours * _rate(), hardware_note=note("Hardware for repairs", ""))
+        out.update(hours=hours, price=math.ceil(hours * _rate()), hardware_note=note("Hardware for repairs", ""))
         slots = schedule.free_slots(3)
         schedule.offer(addr, [{**s, "for": "repair visit"} for s in slots])
         out["slots"] = slots
@@ -269,6 +271,9 @@ def assess(m: dict, photo: dict | None = None, has_contract: bool = False, web: 
             est["sizes_from"] = "your numbers" if their else "your photo (rough)"
             out["estimate"] = est
             estimate.remember(addr, est, job)
+        elif earlier := estimate.worked_out(addr, job):
+            # "any news about the kitchen?" names no sizes; it doesn't turn the $23,800 they were told into "from $14,000"
+            out["earlier_estimate"] = {"low": int(earlier["low"]), "high": int(earlier["high"])}
         elif out["from_price"]:
             # no sizes yet: if they push back on price later, a payment plan can still be worked out on the
             # starting price from Alex's list
@@ -319,7 +324,9 @@ def reply_rules(plan: dict) -> tuple[str, set[int], list[str]]:
     if plan.get("booked_label"):
         day = plan["booked_label"].split(",")[0]
         return (f"They picked a visit time: confirm it plainly ({plan['booked_label']}), and say what Alex will do "
-                "then. A measuring visit is free.", allowed, [])
+                "then. A measuring visit is free."
+                + (f" It replaces the visit they had on {plan['moved_from']}; say that one is off." if plan.get("moved_from") else ""),
+                allowed, [])
     if plan.get("price_objection"):
         pp = plan.get("payment_plan")
         if pp:
@@ -377,6 +384,11 @@ def reply_rules(plan: dict) -> tuple[str, set[int], list[str]]:
             price_line = (f"Give a PRELIMINARY estimate of ${est['low']:,} to ${est['high']:,}, and show how it was worked "
                           f"out: sizes from {est['sizes_from']} ({sizes}); {parts}. Say clearly it's preliminary and the "
                           "exact price comes after the free measuring visit. Use no dollar amounts other than these. ")
+        elif plan.get("earlier_estimate"):
+            was = plan["earlier_estimate"]
+            allowed |= {was["low"], was["high"]}
+            price_line = (f"They already have a preliminary estimate for this: ${was['low']:,} to ${was['high']:,}. If you name a "
+                          "price, name that one, never a lower starting price; the exact price comes after the visit. ")
         elif fp:
             price_line = f"You may say this kind of job starts from ${fp:,}; the real price comes after the visit. "
         else:

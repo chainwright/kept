@@ -78,17 +78,17 @@ def candidates(today: date) -> tuple[list[dict], list[dict]]:
     sent = read_json(FILE, [])
     inbox = read_json("inbox.json", [])
     from .checkins import candidates as checkin_candidates
-    due_checkin = {c["client"] for c in checkin_candidates(today)[0]}
+    due_checkin = {c["contact"] for c in checkin_candidates(today)[0]}
     eligible, skipped = [], []
     by_client: dict[str, list[dict]] = {}
     for inv in book["invoices"]:
-        by_client.setdefault(inv["client"], []).append(inv)
-    for client, invs in by_client.items():
-        contact = invs[-1]["contact"]
+        by_client.setdefault(money.customer(inv), []).append(inv)
+    for invs in by_client.values():
+        client, contact = invs[-1]["client"], invs[-1]["contact"]
         overdue = [i for i in invs if not i.get("paid_on") and datetime.fromisoformat(i["due"]).date() < today]
         open_work = [i for i in invs if not i.get("paid_on")]
         last = max(datetime.fromisoformat(i["issued"]).date() for i in invs)
-        recent = [o for o in sent if o["client"] == client and
+        recent = [o for o in sent if (o["contact"].lower() == contact.lower() if o.get("contact") else o["client"] == client) and
                   (today - datetime.fromisoformat(o["ts"][:10]).date()).days < r["every_days"]]
         owed = [x for x in ledger.open_sorted(today, which="i_owe") if (x.get("contact") or "").lower() == contact.lower()]
         wrote = [m for m in inbox if contact.lower() in m.get("from", "").lower()
@@ -99,7 +99,7 @@ def candidates(today: date) -> tuple[list[dict], list[dict]]:
                    "wrote to you this week; answer them before pitching anything" if wrote else
                    f"got an offer in the last {r['every_days']} days" if recent else
                    "ordered recently" if (today - last).days < 45 else
-                   "a friendly check-in comes before any offer" if client in due_checkin else None)
+                   "a friendly check-in comes before any offer" if contact.lower() in due_checkin else None)
         info = {"client": client, "contact": contact, "kind": "past client", "industry": industry(contact + " " + client),
                 "last_order_days": (today - last).days, "habit": money.payment_habit(invs[-1], book)}
         (skipped if why_not else eligible).append({**info, "why_not": why_not} if why_not else info)
@@ -122,6 +122,9 @@ def propose(today: date | None = None) -> dict:
     if not pairs:
         write_json("offers_plan.json", result)
         return result
+    names = [p["client"] for p in pairs]
+    for p in pairs:  # two clients with one name: the model has to be able to say which
+        p["ref"] = p["client"] if names.count(p["client"]) == 1 else f"{p['client']} ({p['contact']})"
     cash = money.forecast(30, today)
     resp = router.ask("judge", _msgs(
         f"{read_notes_owner()} runs {business()} (hourly rate in notes). For each past client below, "
@@ -132,13 +135,14 @@ def propose(today: date | None = None) -> dict:
         "discount deeper. Reply JSON: "
         '{"offers": [{"client": "...", "make_offer": true|false, "occasion_id": "...", "what": "package or work offered", '
         '"price": 0, "discount_pct": 0, "book_by": "YYYY-MM-DD", "why": "one line"}]}\n\n'
-        + json.dumps(pairs, ensure_ascii=False)), purpose="seasonal offers", json_mode=True, max_tokens=1200)
+        + json.dumps([{**{k: v for k, v in p.items() if k != "ref"}, "client": p["ref"]} for p in pairs], ensure_ascii=False)),
+        purpose="seasonal offers", json_mode=True, max_tokens=1200)
     try:
         decisions = resp.json().get("offers") or []
     except Exception as e:
         _abstain("offers", "seasonal offers", Verdict(False, [f"model reply unusable: {e}"]))
         return result
-    by_client = {p["client"]: p for p in pairs}
+    by_client = {p["ref"]: p for p in pairs}
     for d in decisions:
         if not isinstance(d, dict) or not d.get("make_offer"):
             if isinstance(d, dict):
@@ -219,7 +223,7 @@ def _draft(p: dict, d: dict, occ: dict, reasoning: str) -> dict | None:
     if req:
         with locked():
             sent = read_json(FILE, [])
-            sent.append({"client": p["client"], "ts": now_iso(), "approval": req["id"], "occasion": occ["id"]})
+            sent.append({"client": p["client"], "contact": p["contact"], "ts": now_iso(), "approval": req["id"], "occasion": occ["id"]})
             write_json(FILE, sent)
         notify.ask(req)
     return req

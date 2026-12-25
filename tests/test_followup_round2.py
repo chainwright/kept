@@ -1,4 +1,4 @@
-"""Second outside review (Dec 2026): one promise split in two by a name, a month-end bill that
+"""Second round of fixes (Dec 2026): one promise split in two by a name, a month-end bill that
 broke the dashboard, and two customers with the same name sharing a payment habit. Synthetic data only."""
 from datetime import date
 
@@ -97,9 +97,9 @@ def test_an_old_month_end_bill_lands_inside_the_window_only():
     assert _rent_days(money.forecast(45, today=date(2026, 11, 20))) == ["2026-11-30", "2026-12-31"]
 
 
-def test_a_paid_monthly_bill_adds_nothing():
+def test_a_monthly_bill_marked_paid_is_paid_for_that_month_only():
     _rent("2027-01-31", paid=True)
-    assert _rent_days(money.forecast(60, today=date(2027, 1, 30))) == []
+    assert _rent_days(money.forecast(60, today=date(2027, 1, 30))) == ["2027-02-28", "2027-03-31"]
 
 
 @pytest.fixture

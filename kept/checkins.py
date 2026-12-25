@@ -39,10 +39,10 @@ def candidates(today: date | None = None) -> tuple[list[dict], list[dict]]:
                    if a["kind"] == "send_email" and (today - datetime.fromisoformat(a["created"][:10]).date()).days < EVERY_DAYS}
     by_client: dict[str, list[dict]] = {}
     for inv in book["invoices"]:
-        by_client.setdefault(inv["client"], []).append(inv)
+        by_client.setdefault(money.customer(inv), []).append(inv)
     ok, skipped = [], []
-    for client, invs in by_client.items():
-        contact = invs[-1]["contact"].lower()
+    for invs in by_client.values():
+        client, contact = invs[-1]["client"], invs[-1]["contact"].lower()
         unpaid = [i for i in invs if not i.get("paid_on")]
         last_paid = max((datetime.fromisoformat(i["paid_on"]).date() for i in invs if i.get("paid_on")), default=None)
         open_rows = [r for r in ledger.items("open") if (r.get("contact") or "").lower() == contact]
@@ -53,7 +53,7 @@ def candidates(today: date | None = None) -> tuple[list[dict], list[dict]]:
                    "something is still open between you" if open_rows else
                    "the last job was too recent" if not last_paid or (today - last_paid).days < CHECKIN_AFTER_DAYS else
                    "you wrote to them recently" if contact in recent_mail else
-                   f"checked in within {EVERY_DAYS} days" if any(s["client"] == client and
+                   f"checked in within {EVERY_DAYS} days" if any((s["contact"] == contact if s.get("contact") else s["client"] == client) and
                        (today - datetime.fromisoformat(s["ts"][:10]).date()).days < EVERY_DAYS for s in sent) else None)
         info = {"client": client, "contact": contact, "days_since": (today - last_paid).days if last_paid else None,
                 "work_done": [r["text"] for r in done][-4:]}
@@ -105,7 +105,7 @@ def propose(today: date | None = None) -> dict:
         if req:
             with locked():
                 rows = read_json(FILE, [])
-                rows.append({"client": c["client"], "ts": now_iso(), "approval": req["id"]})
+                rows.append({"client": c["client"], "contact": c["contact"], "ts": now_iso(), "approval": req["id"]})
                 write_json(FILE, rows)
             notify.ask(req)
             out["asked"].append(req["id"])

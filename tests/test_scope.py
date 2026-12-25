@@ -90,4 +90,4 @@ def test_request_the_owner_already_promised_is_not_sold_again(fake):
     fake([("signed agreement", VERDICT)])
     res = scope.review(MAIL)
     blog = [r for r in res["requests"] if r["request"] == "Add a blog page"][0]
-    assert blog["verdict"] == "already_promised" and res["proposal"] is None
+    assert blog["verdict"] == "unclear" and blog["owes_quote"] and res["proposal"] is None  # a quote was promised, not the page

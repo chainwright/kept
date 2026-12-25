@@ -1,6 +1,7 @@
 """Dashboard + JSON API. Run: uvicorn kept.web:app --port 8000"""
 from __future__ import annotations
 
+import os
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -59,6 +60,10 @@ async def lifespan(app: FastAPI):
             snapshot.keep_current()
         else:
             seed()
+    else:
+        # "today" is the owner's day, also when Kept runs on a server that keeps UTC
+        os.environ["TZ"] = settings.timezone
+        time.tzset()
     start()
     if notify.enabled():
         threading.Thread(target=_telegram_loop, daemon=True).start()

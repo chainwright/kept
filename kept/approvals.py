@@ -22,6 +22,30 @@ class GateError(PermissionError):
     pass
 
 
+def _stale(a: dict) -> str | None:
+    """What has changed since this draft was written that makes it wrong to send now, Yes or not."""
+    from . import ledger, money
+    if a["args"].get("invoice"):
+        inv = next((i for i in money.load()["invoices"] if str(i["number"]) == str(a["args"]["invoice"])), None)
+        if inv and inv.get("paid_on"):
+            return f"invoice #{inv['number']} was paid on {inv['paid_on']}"
+    row = next((r for r in ledger.items() if r["id"] == a.get("ledger_id")), None)
+    if row and row["status"] != "open":
+        return f"'{row['text']}' is already closed ({row['status']}: {row.get('note', '')})"
+    return None
+
+
+def _after(a: dict) -> None:
+    """The email went out, so what it promised is now a promise: a moved deadline moves in the ledger, and a day
+    given in a reply is on the list like any other."""
+    from . import ledger
+    if a["args"].get("new_due") and a.get("ledger_id"):
+        ledger.move(a["ledger_id"], a["args"]["new_due"], "you asked to move it")
+    for p in a.get("promises") or []:
+        ledger.promised_in_reply(p["text"], who=p["who"], contact=a["args"]["to"], due=p["due"],
+                                 source=a["args"].get("in_reply_to", ""), quote=p["quote"])
+
+
 def action(kind: str, *, needs_approval: bool = True):
     def deco(fn: Callable[[dict], Any]):
         _ACTIONS[kind] = (fn, needs_approval)
@@ -53,7 +77,8 @@ def get(aid: str) -> dict:
 
 
 def _propose(kind: str, args: dict, *, summary: str, why: str, checks: list[str] | None = None,
-            ledger_id: str | None = None, reasoning: str = "", model_label: str = "") -> dict | None:
+            ledger_id: str | None = None, reasoning: str = "", model_label: str = "",
+             promises: list[dict] | None = None) -> dict | None:
     """Queue an action. Returns the request (nothing has happened yet), or None if another
     message to the same person is already waiting for the owner."""
     if kind not in _ACTIONS:
@@ -75,6 +100,8 @@ def _propose(kind: str, args: dict, *, summary: str, why: str, checks: list[str]
     req = {"id": uuid.uuid4().hex[:8], "kind": kind, "args": args, "summary": summary, "why": why,
            "checks": checks or [], "ledger_id": ledger_id, "reasoning": reasoning[:4000],
            "model_label": model_label, "status": "pending", "created": now_iso()}
+    if promises:
+        req["promises"] = promises
     rows.append(req)
     write_json(FILE, rows)
     append_audit("approval_requested", id=req["id"], action=kind, summary=summary)
@@ -109,6 +136,14 @@ def _execute(aid: str) -> dict:
         if needs and a["status"] != "approved":
             append_audit("gate_blocked", id=aid, action=a["kind"], status=a["status"])
             raise GateError(f"'{a['kind']}' needs the owner's Yes; status is {a['status']}")
+        stale = _stale(a)
+        if stale:
+            a["status"], a["result"], a["finished"] = "replaced", f"not sent: {stale}", now_iso()
+            a["note"] = stale
+            write_json(FILE, rows)
+            append_audit("action", id=aid, action=a["kind"], status="not_sent", result=a["result"][:300])
+            journal(f"Did not send '{a['summary']}': {stale}")
+            return a
         try:
             result = handler(a["args"])
             a["status"], a["result"] = "done", result
@@ -118,6 +153,8 @@ def _execute(aid: str) -> dict:
         write_json(FILE, rows)
         append_audit("action", id=aid, action=a["kind"], status=a["status"], result=str(a["result"])[:300])
         journal(f"{a['kind']} {a['status']}: {a['summary']}")
+        if a["status"] == "done":
+            _after(a)
         return a
     raise GateError(f"no approval {aid}")
 

@@ -70,6 +70,7 @@ def facts_about(addr: str, name: str, exclude_source: str = "") -> dict:
     treats the client's own request as something Alex already agreed to."""
     addr = addr.lower()
     book = money.load()
+    here = lambda r: (r.get("contact") or "").lower() == addr and (not exclude_source or r.get("source") != exclude_source)
     invs = [i for i in book["invoices"] if i["contact"].lower() == addr]
     today = date.today().isoformat()
     from .scope import contract_for
@@ -78,10 +79,9 @@ def facts_about(addr: str, name: str, exclude_source: str = "") -> dict:
                              "overdue": i["due"] < today} for i in invs if not i.get("paid_on")],
         "pays_late_by_days": money.payment_habit(invs[-1], book).get("typical_days_late") if invs else None,
         "has_signed_agreement": bool(contract_for(addr)),
-        "alex_owes_them": [r["text"] for r in ledger.open_sorted(which="i_owe")
-                           if (r.get("contact") or "").lower() == addr and r.get("source") != exclude_source],
+        "alex_owes_them": [r["text"] for r in ledger.open_sorted(which="i_owe") if here(r)],
         "they_owe_alex": [r["text"] for r in ledger.open_sorted(which="owed_to_me")
-                          if (r.get("contact") or "").lower() == addr and r.get("source") != exclude_source],
+                          if here(r) and not money.paid_already(r, book)],
     }
 
 
@@ -120,6 +120,8 @@ def draft_reply(m: dict, label: dict, scope_res: dict | None, web: dict | None =
         meaning = {"in_scope": "covered by the agreement, no extra charge, never quote a price for it",
                    "out_of_scope": "not in the agreement", "unclear": "the agreement doesn't settle it; Alex will check",
                    "already_promised": "Alex already promised this"}.get(r["verdict"], r["verdict"])
+        if r.get("owes_quote"):
+            meaning = "not in the agreement; Alex already promised a quote for it, so say the quote is coming, give no price and don't agree to the work"
         line = f"- '{r['request']}': {meaning}"
         if r.get("price"):
             line += f", price ${int(r['price'])} (computed from the hourly rate)"
@@ -179,7 +181,7 @@ def draft_reply(m: dict, label: dict, scope_res: dict | None, web: dict | None =
         except Exception as ex:
             return {"held": _abstain("reply", m["subject"], Verdict(False, [f"model reply unusable: {ex}"]))}
         v = shape(e, {"subject": str, "body": str})
-        dates = []
+        dates, promised_days = [], []
         if v:
             body = plain(e["body"]).replace("**", "").strip()  # an email is plain text, with ordinary spaces
             if body and not re.search(rf"\b{re.escape(owner.split(' ')[0])}\b", body[-60:]):
@@ -232,8 +234,14 @@ def draft_reply(m: dict, label: dict, scope_res: dict | None, web: dict | None =
                     rw = pc.get("rewrite") or {}
                     if rw.get("ok") and rw.get("text"):
                         body = rw["text"]
+                        moved = {d["promise"]: d["moved_to"] for d in dates}
+                        for p in pc["promises"]:
+                            p["due"] = moved.get(p["text"], p.get("due"))
                     else:
                         v.add("the reply promises a date Alex usually misses, and the safer wording couldn't be checked")
+                # the days this email gives go on Alex's list the moment it is sent (a booked visit already is)
+                promised_days = [{"text": p["text"], "due": p["due"][:10], "quote": p["quote"], "who": name}
+                                 for p in pc.get("promises", []) if p.get("due") and not (plan or {}).get("booked_label")]
             e["body"] = body
         if v or tries >= 3:
             break
@@ -253,7 +261,7 @@ def draft_reply(m: dict, label: dict, scope_res: dict | None, web: dict | None =
         "send_email", {"to": addr, "subject": subject, "body": e["body"], "in_reply_to": m["id"]},
         summary=f"Reply to {name}: {subject}",
         why=f"{name} wrote: {label.get('one_line', m['subject'])}" if label else f"{name} wrote to you",
-        checks=checks, reasoning=r.reasoning, model_label="Nemotron Super")
+        checks=checks, reasoning=r.reasoning, model_label="Nemotron Super", promises=promised_days)
     if req:
         notify.ask(req)
     return {"approval": req, "dates": dates, "replaced": replaced}

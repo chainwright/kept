@@ -131,13 +131,25 @@ def book(slot: dict, who: str, addr: str, what: str) -> dict | None:
             if e.get("time") and _hm(e["time"]) == _hm(slot["time"]):
                 # the same client saying yes again already has it
                 return e if (e.get("contact") or "").lower() == addr.lower() else None
+        # a second pick for the same thing is a change of mind, not a second visit: Alex would drive to both
+        old = next((e for e in cal["events"] if e.get("kind") == "visit" and (e.get("contact") or "").lower() == addr.lower()
+                    and e["date"] >= date.today().isoformat() and e.get("for") and e.get("for") == slot.get("for")), None)
+        if old:
+            cal["events"].remove(old)
         ev = {"id": uuid.uuid4().hex[:8], "date": slot["date"], "time": slot["time"], "kind": "visit",
-              "who": who, "contact": addr.lower(), "what": what, "booked": now_iso()}
+              "who": who, "contact": addr.lower(), "what": what, "booked": now_iso(), "for": slot.get("for", "")}
+        if old:
+            was = date.fromisoformat(old["date"])
+            ev["moved_from"] = f"{was:%A}, {was:%b} {was.day} at {clock(old['time'])}"
         cal["events"].append(ev)
         cal.get("offered", {}).pop(addr.lower(), None)
         write_json(FILE, cal)
     journal(f"Booked a measuring visit: {who}, {slot['label']} ({what})")
     from . import ledger
+    if old:
+        for r in ledger.items("open"):
+            if r.get("origin") == "calendar" and (r.get("contact") or "").lower() == addr.lower() and r.get("due") == old["date"]:
+                ledger.close(r["id"], "dropped", f"they picked another time: {slot['label']}")
     ledger.add(f"Measuring visit at {who.split(' ')[0]}'s kitchen, {slot['time']}", who=who, contact=addr,
                due=slot["date"], origin="calendar", direction="i_owe", quote=slot["label"])
     return ev

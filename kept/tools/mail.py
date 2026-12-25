@@ -12,11 +12,13 @@ import json
 import smtplib
 from email.header import decode_header
 from email.mime.text import MIMEText
+from email.utils import parsedate_to_datetime
+from datetime import timezone
 from pathlib import Path
 
 from ..approvals import action
 from ..config import settings
-from ..store import data_dir, now_iso
+from ..store import data_dir, local_day, now_iso
 
 
 def _decode(h: str | None) -> str:
@@ -24,6 +26,17 @@ def _decode(h: str | None) -> str:
         return ""
     return "".join(p.decode(c or "utf-8", "ignore") if isinstance(p, bytes) else p
                    for p, c in decode_header(h))
+
+
+def _when(raw: str | None) -> dict:
+    """{date, ts} from a mail header ("Fri, 25 Dec 2026 08:12:00 -0800"). The rest of Kept reads days as YYYY-MM-DD:
+    with the raw header no real email was ever recent enough to answer."""
+    try:
+        t = parsedate_to_datetime(raw or "")
+    except (TypeError, ValueError):
+        return {"date": raw or ""}
+    ts = (t if t.tzinfo else t.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).isoformat(timespec="seconds")
+    return {"date": local_day(ts), "ts": ts}
 
 
 def inbox(limit: int = 20) -> list[dict]:
@@ -34,18 +47,18 @@ def inbox(limit: int = 20) -> list[dict]:
     m = imaplib.IMAP4_SSL(settings.smtp_host.replace("smtp.", "imap."))
     m.login(settings.smtp_user, settings.smtp_password)
     m.select("INBOX", readonly=True)
-    _, data = m.search(None, "ALL")
+    _, data = m.uid("search", None, "ALL")  # a uid stays with its email; a sequence number shifts when one is deleted
     out = []
     for num in data[0].split()[-limit:]:
-        _, raw = m.fetch(num, "(BODY.PEEK[])")
+        _, raw = m.uid("fetch", num, "(BODY.PEEK[])")
         msg = email.message_from_bytes(raw[0][1])
         body = ""
         for part in msg.walk():
             if part.get_content_type() == "text/plain" and part.get_payload(decode=True):
                 body = part.get_payload(decode=True).decode("utf-8", "ignore")
                 break
-        out.append({"id": f"mail:{num.decode()}", "from": _decode(msg["From"]),
-                    "subject": _decode(msg["Subject"]), "date": msg["Date"], "body": body[:6000]})
+        out.append({"id": f"uid:{num.decode()}", "from": _decode(msg["From"]),
+                    "subject": _decode(msg["Subject"]), **_when(msg["Date"]), "body": body[:6000]})
     m.logout()
     return out
 

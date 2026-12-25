@@ -1,4 +1,4 @@
-"""Two bugs from an outside audit (120 scenarios, Dec 2026):
+"""Two bugs from a long run (120 scenarios, Dec 2026):
 a declined day was booked, and promises were matched by display name instead of address."""
 from datetime import date, timedelta
 

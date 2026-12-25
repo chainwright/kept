@@ -431,7 +431,7 @@
     dw.hidden = !st.decided.length;
     $("#decided-count").textContent = st.decided.length ? `(${st.decided.length})` : "";
     fill($("#decided-list"), st.decided.map((a) => {
-      const map = { done: ["APPROVED", "approved"], approved: ["APPROVED", "approved"], rejected: ["DECLINED", "declined"], failed: ["FAILED", "failed"] };
+      const map = { done: ["APPROVED", "approved"], approved: ["APPROVED", "approved"], rejected: ["DECLINED", "declined"], replaced: ["NOT SENT", "declined"], failed: ["FAILED", "failed"] };
       const [word, kind] = map[a.status] || [String(a.status).toUpperCase(), "declined"];
       return h("li", { class: "decided-row" },
         h("span", { class: "slipno" }, `NO. ${String(a.id).toUpperCase()}`),
@@ -703,14 +703,16 @@
         h("p", { class: "shortfall" }, h("span", { class: "sr-only" }, "Shortfall: "), usd(-c.short.gap)),
         h("p", { class: "mono-cap" }, `${monoDate(c.short.date)} · ${String(c.short.because).toUpperCase()}`),
         h("span", null, `You'll be ${usd(c.short.gap)} short on ${fmtLong(c.short.date)}, when ${c.short.because} goes out.`),
-        fix.length ? h("span", { class: "fix" }, "What fixes it: ", fix.map((f, i) => [i ? "; " : "",
-          `${f.what} (${usd(f.amount)}) was due ${fmtShort(f.due)} but, at their usual pace, lands ${fmtShort(f.expected)}`]), ".") : null,
+        c.deepest && c.deepest.gap > c.short.gap ? h("span", null, `It gets deeper: ${usd(c.deepest.gap)} short by ${fmtLong(c.deepest.date)}.`) : null,
+        fix.length ? h("span", { class: "fix" }, c.fix_closes === false ? "Would help, but not enough: " : "What fixes it: ", fix.map((f, i) => [i ? "; " : "",
+          `${f.what} (${usd(f.amount)}) was due ${fmtShort(f.due)}${f.expected ? ` but, at their usual pace, lands ${fmtShort(f.expected)}` : ", later than they usually pay, so it isn't counted on"}`]), ".") : null,
         st.rescue && st.rescue.needed ? h("a", { href: "#rescue" }, "See the rescue plan") : null));
     } else {
       fill(callout, h("div", { class: "callout callout-ok" },
         c.lowest ? h("p", { class: "shortfall ok" }, usd(c.lowest.balance)) : null,
         c.lowest ? h("p", { class: "mono-cap" }, `LOWEST POINT · ${monoDate(c.lowest.date)}`) : null,
         h("strong", null, "No shortfall in the next 30 days."),
+        (c.not_counted || []).length ? h("span", null, "Not counted on: ", c.not_counted.map((f, i) => `${i ? "; " : ""}${f.what} (${usd(f.amount)}), later than they usually pay`), ".") : null,
         c.lowest ? h("span", null, `Lowest point ${usd(c.lowest.balance)} on ${fmtShort(c.lowest.date)}.`) : null));
     }
     drawCash(chartEl, c);
