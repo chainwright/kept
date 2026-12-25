@@ -47,9 +47,10 @@ def start() -> BackgroundScheduler:
         return _sched
     _sched.add_job(_safe("day", agent.run_day), "cron", hour=7, minute=30, id="day")
     def hourly():
+        from . import still_true
         from .reply import answer_new
         report = agent.triage_inbox()
-        answer_new(list(report.get("labels", {}).keys()))
+        answer_new(list(report.get("labels", {}).keys()) + still_true.refresh())
     _sched.add_job(_safe("triage", hourly), "cron", minute=5, id="triage")
     from . import learn
     _sched.add_job(_safe("learn", learn.propose_rules), "cron", day_of_week="mon", hour=7, id="learn")

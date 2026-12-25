@@ -36,7 +36,7 @@ def candidates(today: date | None = None) -> tuple[list[dict], list[dict]]:
     book = money.load()
     sent = read_json(FILE, [])
     recent_mail = {a["args"].get("to", "").lower(): a for a in approvals.recent(500)
-                   if a["kind"] == "send_email" and (today - datetime.fromisoformat(a["created"][:10]).date()).days < EVERY_DAYS}
+                   if a["kind"] == "send_email" and a["status"] != "replaced" and (today - datetime.fromisoformat(a["created"][:10]).date()).days < EVERY_DAYS}
     by_client: dict[str, list[dict]] = {}
     for inv in book["invoices"]:
         by_client.setdefault(money.customer(inv), []).append(inv)
@@ -54,7 +54,7 @@ def candidates(today: date | None = None) -> tuple[list[dict], list[dict]]:
                    "the last job was too recent" if not last_paid or (today - last_paid).days < CHECKIN_AFTER_DAYS else
                    "you wrote to them recently" if contact in recent_mail else
                    f"checked in within {EVERY_DAYS} days" if any((s["contact"] == contact if s.get("contact") else s["client"] == client) and
-                       (today - datetime.fromisoformat(s["ts"][:10]).date()).days < EVERY_DAYS for s in sent) else None)
+                       (today - datetime.fromisoformat(s["ts"][:10]).date()).days < EVERY_DAYS and approvals.stands(s.get("approval")) for s in sent) else None)
         info = {"client": client, "contact": contact, "days_since": (today - last_paid).days if last_paid else None,
                 "work_done": [r["text"] for r in done][-4:]}
         (skipped if why_not else ok).append({**info, "why_not": why_not} if why_not else info)

@@ -22,7 +22,7 @@ Alex's price guide, free measuring times from his calendar, and the reply, waiti
 **Measured on the live models, graded by code:** 40 messages contractors really get (kitchen jobs,
 other trades, four languages, off-topic chat, rudeness, haggling, an attempt to override the rules,
 returning clients), 3 runs in a row, 120 / 120 right and 404 / 404 checks; Alex's whole morning,
-51 runs, 1419 / 1420 checks (the one miss became a fix); 287 unit and regression tests.
+51 runs, 1419 / 1420 checks (the one miss became a fix); 370 unit and regression tests.
 
 ---
 
@@ -135,6 +135,8 @@ the one the client asked for is said out loud) and runs every promised date thro
 | Reply to a client | prices, visit times, language, weekdays, deadlines, off-topic promises (see above) | retried twice with the checks' own words, then held back |
 | A spoken "yes" | read by code from the words; anything mixed or unclear | nothing is sent; Kept asks again |
 | A business behind a stranger's email | looked up only if the email itself names it; facts must quote a page that names it | no lookup, or the fact is dropped |
+| A draft that waited for days | read again at the moment of your Yes: visit times still ahead and free, "today" still today, nothing paid, moved or written since | not sent; you see why, and the reply is written again |
+| "We went with someone else" | read by code from their words | nothing more goes to them unasked; you're asked once whether to clear the visit and the promises |
 
 None of these checks ask a model whether it did well. They are plain code (`kept/validators.py`),
 and the tests in `tests/` show each one catching a bad output.
@@ -213,7 +215,8 @@ on Nov 1 and the forecast is $116 short, whenever you open it. The hourly and da
 demo (they would rewrite the recorded morning against the real date); "Run morning loop" runs it live. Demo mode lets a visitor write to Alex as a client. It loads a made-up week for Alex, a one-person kitchen contractor
 in Portland: nine emails, two signed agreements, a calendar, a money book, a price guide and eight
 weeks of history. Sample photos (`demo_media/`) were generated for the demo.
-Tests: `.venv/bin/python -m pytest -q` (179). Live evaluation on Nemotron (costs model credits, about
+Tests: `.venv/bin/python -m pytest -q` (370). Random weeks of Alex's life with a made-up model, no key needed:
+`.venv/bin/python -m tests.weeks_walk 1 20 30` (first number, how many, days). Live evaluation on Nemotron (costs model credits, about
 $0.10 a run), every check written in code:
 
 ```bash
@@ -249,6 +252,8 @@ Our first runs on the real models went badly, and we kept the evidence because i
   a real answer.
 - **A passed date slipped through.** The model wrote "October\u202f23" with a narrow no-break space and
   the date check looked for an ordinary one. Fix: every check reads plain spaces first.
+- **Alex would have driven to someone who had hired another carpenter.** The email was read, but the visit stayed
+  in the calendar. Random weeks found it. Fix: Kept asks Alex to take it off.
 
 Each of these has a regression test in `tests/`.
 

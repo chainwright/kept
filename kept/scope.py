@@ -215,7 +215,7 @@ def _offer(m, name, addr, checked, extras, reasoning, agreement="") -> dict | No
         return None
     req = approvals.propose(
         "send_email", {"to": addr, "subject": d["subject"], "body": d["body"]},
-        summary=f"Offer {name} the extra work for ${total}",
+        summary=f"Offer {name} the extra work for ${total}", answers=m["id"],
         why="Outside the signed agreement: " + "; ".join(f"{e['request']} (agreement: \"{e['agreement_quote'][:90]}\")"
                                                           for e in extras),
         checks=["every verdict quotes the agreement", "prices computed from your hourly rate",

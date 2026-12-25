@@ -58,7 +58,7 @@ def not_now(client: str, contact: str, today: date) -> str | None:
             and calibration.slip_days(r) is not None]
     if done and calibration.slip_days(sorted(done, key=lambda r: r["closed"])[-1]) > 0:
         return "the last thing you delivered them was late"
-    asked = [g for g in read_json(FILE, []) if (g["contact"] == contact if g.get("contact") else g["client"] == client) and g["kind"] == "ask"
+    asked = [g for g in read_json(FILE, []) if (g["contact"] == contact if g.get("contact") else g["client"] == client) and g["kind"] == "ask" and approvals.stands(g.get("approval"))
              and (today - datetime.fromisoformat(g["ts"][:10]).date()).days < ASK_EVERY_DAYS]
     if asked:
         return f"you asked them in the last {ASK_EVERY_DAYS} days"
@@ -153,7 +153,7 @@ def _ask(client: str, addr: str, m: dict, quote: str) -> dict | None:
         _abstain("growth", client, v, e)
         return None
     req = approvals.propose("send_email", {"to": addr, "subject": e["subject"], "body": e["body"]},
-                            summary=f"Ask {client} for a review while they're happy",
+                            summary=f"Ask {client} for a review while they're happy", answers=m["id"],
                             why=f"They wrote: \"{quote[:120]}\". Delivered on time, nothing owed either way.",
                             checks=["only your review link", "nothing offered in exchange", f"greets {first}"])
     if req:

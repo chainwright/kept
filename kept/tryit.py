@@ -158,6 +158,8 @@ def handle(key: str, subject: str, body: str, name: str = "", email: str = "", i
         inbox = read_json("inbox.json", [])
         inbox.append(m)
         write_json("inbox.json", inbox)
+    from . import still_true
+    still_true.heard(m)
     # while the email is read: a stranger is looked up on the web (Tavily), a photo is looked at (Nemotron VL)
     from concurrent.futures import ThreadPoolExecutor
     from . import research, vision
@@ -187,6 +189,8 @@ def handle(key: str, subject: str, body: str, name: str = "", email: str = "", i
             labels[m["id"]] = one["cls"]
             write_json("labels.json", labels)
 
+    from . import goodbye
+    goodbye.ask()
     growth_out = None
     if one["cls"] and one["cls"].get("kind") == "client":
         growth_out = growth.moments(only=[m])

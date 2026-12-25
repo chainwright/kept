@@ -10,6 +10,7 @@ import email
 import imaplib
 import json
 import smtplib
+import uuid
 from email.header import decode_header
 from email.mime.text import MIMEText
 from email.utils import parsedate_to_datetime
@@ -44,7 +45,7 @@ def inbox(limit: int = 20) -> list[dict]:
     demo = data_dir() / "inbox.json"
     if settings.demo or not settings.smtp_host:
         return json.loads(demo.read_text())[-limit:] if demo.exists() else []
-    m = imaplib.IMAP4_SSL(settings.smtp_host.replace("smtp.", "imap."))
+    m = imaplib.IMAP4_SSL(settings.smtp_host.replace("smtp.", "imap."), timeout=30)
     m.login(settings.smtp_user, settings.smtp_password)
     m.select("INBOX", readonly=True)
     _, data = m.uid("search", None, "ALL")  # a uid stays with its email; a sequence number shifts when one is deleted
@@ -75,7 +76,8 @@ def send_email(args: dict) -> str:
 
 def _deliver(to: str, subject: str, body: str) -> str:
     if settings.demo or not settings.smtp_host:
-        out = data_dir() / "outbox" / f"{now_iso().replace(':', '-')}_{to.split('@')[0]}.json"
+        # two people can share the part before the @ ("info@"), and two letters can go out in one second
+        out = data_dir() / "outbox" / f"{now_iso().replace(':', '-')}_{to.split('@')[0]}_{uuid.uuid4().hex[:6]}.json"
         out.write_text(json.dumps({"to": to, "subject": subject, "body": body, "ts": now_iso(),
                                    "note": "demo mode: written to outbox, not sent"}, indent=1))
         return f"demo: saved to outbox/{out.name}"

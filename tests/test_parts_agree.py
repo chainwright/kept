@@ -2,7 +2,7 @@
 paid, a promise to quote read as a promise to do the work. Each test follows two jobs that have to agree."""
 from datetime import date, datetime, timedelta, timezone
 import json, pytest
-from kept import approvals, checkins, estimate, followups, intake, ledger, money, offers, reply, rescue, schedule, scope, agent, growth, calibration
+from kept import approvals, checkins, estimate, followups, intake, ledger, money, offers, reply, rescue, schedule, scope, agent, growth, calibration, still_true
 from kept.seed import NOTES
 from kept.store import data_dir, write_json, read_json
 from kept.tools import mail
@@ -18,7 +18,7 @@ def book(invoices=(), bills=(), balance=1000.0, as_of=0):
     write_json("money.json", {"balance": balance, "as_of": D(as_of), "invoices": list(invoices), "bills": list(bills)})
 def letter(i, who, addr, body, days=0, subject="Kitchen"):
     m = {"id": i, "from": f"{who} <{addr}>", "subject": subject, "date": D(days), "body": body}
-    write_json("inbox.json", read_json("inbox.json", []) + [m]); return m
+    write_json("inbox.json", read_json("inbox.json", []) + [m]); still_true.heard(m); return m
 def sent(to, days, subject="Re", body="hi", status="done", **extra):
     ts = datetime.now(timezone.utc) + timedelta(days=days)
     write_json("approvals.json", read_json("approvals.json", []) + [{"id": f"s{len(read_json('approvals.json', []))}", "kind": "send_email",
@@ -152,7 +152,7 @@ def test_a_real_mailbox_is_answered(fake, monkeypatch):
            b"57": f"From: Ann <ann@x.example>\nSubject: Kitchen\nDate: {head(now - timedelta(days=20))}\n\nOld one".encode()}
 
     class Box:
-        def __init__(self, *a): pass
+        def __init__(self, *a, timeout): pass
         def login(self, *a): pass
         def select(self, *a, **k): pass
         def logout(self): pass

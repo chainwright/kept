@@ -74,6 +74,9 @@ def triage_inbox() -> dict:
 
     seen = set(read_json("seen_mail.json", []))
     new = [m for m in mail.inbox(50) if m["id"] not in seen]
+    from . import still_true
+    for m in new:
+        still_true.heard(m)   # from now on nothing written before this letter goes to them unnoticed
     report = {"new": len(new), "commitments": [], "abstained": 0, "labels": {}}
     def one_or_stop(m):
         try:
@@ -98,6 +101,8 @@ def triage_inbox() -> dict:
     labels = read_json("labels.json", {})
     labels.update(report["labels"])
     write_json("labels.json", labels)
+    from . import goodbye
+    goodbye.ask()
     if stopped:
         journal(f"Stopped reading the inbox: {stopped}. Emails not read yet stay new and are read next time")
         raise stopped
@@ -256,6 +261,7 @@ def _just_answered(today: date) -> set[str]:
 
 def follow_ups(limit: int = 3) -> list[dict]:
     """Draft replies for overdue or due-today promises (Super), checked before asking."""
+    from .goodbye import declined
     mails = {m["id"]: m for m in mail.inbox(50)}
     asked = []
     today = date.today()
@@ -275,6 +281,8 @@ def follow_ups(limit: int = 3) -> list[dict]:
         if not (src and (overdue if theirs else due_soon)):
             continue
         full, to = sender(src)
+        if declined(to):
+            continue   # they hired someone else: Alex is being asked whether to close this
         name = full.split(" ")[0]
         if theirs:
             status = (f"{full} promised this to {read_notes_owner()} and it is {overdue} day(s) late. Write a "
@@ -310,7 +318,7 @@ def follow_ups(limit: int = 3) -> list[dict]:
             why=(f"{full} promised: {row['text']} (due {row.get('due')}); {overdue} day(s) late." if theirs
                  else f"You promised: {row['text']} (due {row.get('due')})."),
             checks=["no template holes", f"greets {name}, not you", "no dates already passed", "length ok"],
-            ledger_id=row["id"])
+            ledger_id=row["id"], answers=row.get("source"))
         if not req:
             continue
         ledger.touch(row["id"], f"drafted follow-up, waiting for approval {req['id']}")
@@ -400,7 +408,10 @@ def weigh_overload() -> dict | None:
                 (date.fromisoformat(r["due"][:10]) - today).days <= 3]
     if len(due_soon) < 3:  # overload is about the week's load, counted over everything due
         return None
-    soon = [r for r in due_soon if r.get("contact") and r["id"] not in busy]
+    from .goodbye import declined
+    # a visit is moved by picking another free time with the client, never by a letter that only moves the promise:
+    # the calendar would keep the old day (25 Dec: one was "moved" to a Sunday)
+    soon = [r for r in due_soon if r.get("contact") and r["id"] not in busy and r.get("origin") != "calendar" and not declined(r["contact"])]
     if not soon:
         return None
     mails = {m["id"]: m for m in mail.inbox(50)}
@@ -448,7 +459,7 @@ def weigh_overload() -> dict | None:
         "send_email", {"to": to, "subject": d["subject"], "body": d["body"], "new_due": d["new_due"][:10]},
         summary=f"Ask {row.get('who')} to move '{row['text']}' to {d['new_due']}",
         why=d["reason"], checks=["picked from this week's promises", "new date is sane",
-                                 "no template holes"], ledger_id=row["id"],
+                                 "no template holes"], ledger_id=row["id"], answers=row.get("source"),
         reasoning=r.reasoning, model_label="Nemotron Ultra")
     if req:
         notify.ask(req)
@@ -545,6 +556,8 @@ def run_day() -> dict:
     out["triage"] = guarded("triage", triage_inbox)
     if isinstance(out["triage"], str) and out["triage"].startswith("stopped"):
         return out
+    from . import still_true
+    guarded("refresh", still_true.refresh)   # yesterday's drafts that are no longer true make room for today's
     middle = [("follow_ups", follow_ups), ("money", money.chase), ("rescue", rescue.plan),
               ("growth", growth.moments), ("offers", offers.propose), ("checkins", checkins.propose),
               ("quiet_leads", followups.propose), ("watch", watch_topics)]

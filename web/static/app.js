@@ -403,6 +403,7 @@
   const KIND = {
     send_email: { label: "Email", yes: "Yes, send", hint: "Yes sends this email. No discards it.", sending: "Sending…" },
     publish_post: { label: "Post", yes: "Yes, publish", hint: "Yes publishes this post. No discards it.", sending: "Publishing…" },
+    close_lead: { label: "Hired someone else", yes: "Yes, close it", hint: "Yes clears your calendar and list. No keeps everything. Nothing is sent either way.", sending: "Closing…" },
     add_rule: { label: "New rule", yes: "Yes, add this rule", hint: "Yes adds the rule to Kept's skill file. No drops it.", sending: "Adding…" },
   };
   function renderApprovals(st) {
@@ -459,11 +460,13 @@
         const r = await api("POST", `/api/approvals/${encodeURIComponent(a.id)}/${verdict}`);
         const failed = r && r.status === "failed";
         // the stamp lands only once the server has recorded the decision
-        const word = verdict === "no" ? "DECLINED" : failed ? "FAILED" : "APPROVED";
-        card.append(stamp(word, verdict === "no" ? "declined" : failed ? "failed" : "approved", { fresh: true }));
+        const stale = r && r.status === "replaced";   // no longer true by the time of the Yes: Kept didn't send it
+        const word = verdict === "no" ? "DECLINED" : failed ? "FAILED" : stale ? "NOT SENT" : "APPROVED";
+        card.append(stamp(word, verdict === "no" || stale ? "declined" : failed ? "failed" : "approved", { fresh: true }));
         card.classList.add("is-decided");
-        status.textContent = verdict === "no" ? "Declined. Nothing was sent." : failed ? `Failed: ${r.result}` : (r && r.result ? String(r.result) : "Approved.");
-        announce(verdict === "yes" ? (failed ? "Approved, but it failed." : "Approved.") : "Declined.");
+        status.textContent = verdict === "no" ? "Declined. Nothing was sent." : failed ? `Failed: ${r.result}` : stale ? `Not sent: ${r.note}.` : (r && r.result ? String(r.result) : "Approved.");
+        if (stale) toast(`Kept didn't send it: ${r.note}.`, "info");
+        announce(verdict === "yes" ? (failed ? "Approved, but it failed." : stale ? `Not sent: ${r.note}.` : "Approved.") : "Declined.");
         if (failed) toast(`You said Yes, but it failed: ${r.result}`, "err");
         await wait(reduceMotion() ? 900 : 1400);
         if (!reduceMotion()) { card.classList.add("is-leaving"); await wait(280); }
@@ -494,6 +497,9 @@
       h("p", { class: "foot muted" }, `Where: ${args.places || ""}. Who: ${args.audience || ""}.`),
       postPreview({ platform: "ad", text: "", images: args.images || [] }).querySelector(".pics"),
       h("p", { class: "foot muted" }, "Kept never starts an ad. Yes saves the plan for you to set up."));
+    else if (a.kind === "close_lead") content = h("div", { class: "rulecard" },
+      h("p", { class: "rule" }, "Yes closes:"),
+      h("ul", null, (args.closes || []).map((c) => h("li", null, c))));
     else if (a.kind === "add_rule") content = h("div", { class: "rulecard" },
       h("div", { class: "kind-row" }, chip(`skill: ${args.skill || "?"}`, "chip-held")),
       h("p", { class: "rule" }, args.rule || ""),
@@ -1718,8 +1724,9 @@
       yes.disabled = no.disabled = true;
       try {
         const r = await api("POST", `/api/approvals/${encodeURIComponent(a.id)}/${verdict}`);
-        fill(status, verdict === "yes" ? stamp("APPROVED", "approved", { fresh: true, small: true }) : stamp("DECLINED", "declined", { small: true }),
-          verdict === "yes" ? "  Sent. Now write back as the client to continue the conversation." : "  Declined. Nothing was sent.");
+        const stale = r && r.status === "replaced";
+        fill(status, stale ? stamp("NOT SENT", "declined", { fresh: true, small: true }) : verdict === "yes" ? stamp("APPROVED", "approved", { fresh: true, small: true }) : stamp("DECLINED", "declined", { small: true }),
+          stale ? `  Not sent: ${r.note}.` : verdict === "yes" ? "  Sent. Now write back as the client to continue the conversation." : "  Declined. Nothing was sent.");
         if (r && r.status === "failed") toast(`Couldn't send: ${r.result}`, "err");
         try {  // the conversation below now shows it as sent
           const t = await api("GET", `/api/thread?email=${encodeURIComponent((a.args && a.args.to) || "")}`);

@@ -1,7 +1,7 @@
 """A quiet lead gets one gentle check-in a week later, inside the rules."""
 from datetime import date, timedelta
 
-from kept import approvals, estimate, followups
+from kept import approvals, estimate, followups, still_true
 from kept.store import write_json
 
 
@@ -9,6 +9,7 @@ def _lead(days_ago: int, last_is_ours: bool = True):
     d = (date.today() - timedelta(days=days_ago + 1)).isoformat()
     write_json("inbox.json", [{"id": "m1", "from": "Jo Rivera <jo@riverahome.example>", "subject": "Our old kitchen",
                                "date": d, "ts": f"{d}T09:00:00+00:00", "body": "What would a new kitchen cost?"}])
+    still_true.look()   # the sort that comes before every job
     estimate.remember("jo@riverahome.example", {"low": 11500, "high": 14100, "mid": 12800, "lines": []}, "full_kitchen")
     if last_is_ours:
         a = approvals.propose("send_email", {"to": "jo@riverahome.example", "subject": "Re: kitchen", "body": "Hi Jo, about $11,500 to $14,100."},

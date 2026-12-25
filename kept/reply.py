@@ -9,9 +9,9 @@ history says Alex won't hit. The draft waits for Yes like everything else.
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 
-from . import approvals, ledger, money, precheck
+from . import approvals, estimate, ledger, money, precheck, schedule, still_true
 from .agent import _abstain, _msgs, business, read_notes_owner, sender
 from .llm import router
 from .store import journal, locked, now_iso, read_json, read_notes
@@ -103,15 +103,15 @@ def facts_about(addr: str, name: str, exclude_source: str = "") -> dict:
 
 
 def supersede(addr: str, newer: str) -> list[str]:
-    """A newer email from the same person makes an unsent draft to them stale. Mark it replaced
-    (never deleted) so the one-message-per-person rule leaves room for the up-to-date reply."""
+    """A newer email from the same person makes an unsent draft to them stale, and an answer to their letter goes before
+    anything else to them. Mark it replaced (never deleted) so the one-message-per-person rule leaves room for the reply."""
     replaced = []
     with locked():
         rows = read_json(approvals.FILE, [])
         for a in rows:
             if a["status"] == "pending" and a["kind"] == "send_email" and a["args"].get("to", "").lower() == addr.lower():
                 a["status"], a["decided"], a["by"] = "replaced", now_iso(), "kept"
-                a["note"] = f"they wrote again ({newer}); a fresh reply replaces this draft"
+                a["note"] = f"they wrote ({newer}); the reply to that goes first"
                 replaced.append(a["id"])
         if replaced:
             from .store import write_json
@@ -119,10 +119,28 @@ def supersede(addr: str, newer: str) -> list[str]:
     return replaced
 
 
+def _unanswered(addr: str, m: dict) -> list[dict]:
+    """Their other letters that no answer has gone out to: this reply has to answer them too."""
+    sent = [a for a in approvals.recent(10000) if a["status"] == "done" and a["kind"] == "send_email"
+            and a["args"].get("to", "").lower() == addr]
+    since = max((a.get("finished") or a["created"] for a in sent if "letter" not in a), default="")   # sent before letters were counted
+    return [x for x in mail.inbox(200) if x["id"] != m["id"] and sender(x)[1] == addr and (x.get("ts") or x["date"]) > since
+            and _age(x) <= FORGET_AFTER_DAYS and not any(still_true.answers(a, x, addr) for a in sent)]
+
+
+def _unconfirmed(addr: str) -> dict | None:
+    """A visit in the calendar that no letter to them has confirmed yet."""
+    e = next((e for e in schedule.upcoming(60) if e.get("kind") == "visit" and (e.get("contact") or "").lower() == addr), None)
+    if not e or any(t["dir"] == "out" and t["ts"] >= e.get("booked", "") and _names_a_slot(t["body"], [e]) for t in thread(addr)):
+        return None
+    return e
+
+
 def draft_reply(m: dict, label: dict, scope_res: dict | None, web: dict | None = None,
                 photo: dict | None = None, plan: dict | None = None, supersede_old: bool = True,
                 memory: dict | None = None) -> dict:
     """Returns {"approval": ..., "held": ..., "dates": [...], "replaced": [...]}"""
+    still_true.heard(m)
     name, addr = sender(m)
     first = name.split(" ")[0]
     owner = read_notes_owner()
@@ -150,6 +168,13 @@ def draft_reply(m: dict, label: dict, scope_res: dict | None, web: dict | None =
     allowed |= {int(i["amount"]) for i in facts["unpaid_invoices"]}
     # published prices in Alex's notes ("from $2,400", "$120 a month") are Alex's own words too
     allowed |= {int(x.replace(",", "")) for x in re.findall(r"\$([\d,]+)", read_notes().split("## Offers")[0])}
+    leaving = (plan or {}).get("said_no")   # older questions and visit times don't matter to them any more
+    also = [] if leaving else _unanswered(addr, m)
+    booked = None if leaving else _unconfirmed(addr)
+    if also:
+        allowed |= {x for o in also for x in dollar_amounts(o["body"])}
+        if est := estimate.last_for(addr):
+            allowed |= {int(est[k]) for k in ("low", "high", "mid") if est.get(k)}
     from .intake import reply_rules
     rules_text, plan_amounts, must = reply_rules(plan or {})
     allowed |= plan_amounts
@@ -181,6 +206,9 @@ def draft_reply(m: dict, label: dict, scope_res: dict | None, web: dict | None =
            + (f"; a visit is booked for {memory['visit']}" if memory.get('visit') else "")
            + ". Open by picking up where you left off, in one short natural sentence (for example, how their "
              "thinking on it is going), then answer their new email.\n" if memory and memory.get("days", 0) >= 2 else "")
+        + ("\nTHEY ALSO WROTE THIS AND NOBODY HAS ANSWERED YET (answer it too, in a sentence each; the newest email wins where they differ):\n"
+           + "\n".join(f"- ({x['date']}, {x['subject']}) {x['body'][:800]}" for x in also) + "\n" if also else "")
+        + (f"\nALSO CONFIRM THEIR VISIT, exactly as written: {schedule.label(booked)}\n" if booked and not (plan or {}).get("booked_label") else "")
         + ("\nWHAT THE WEB SAYS ABOUT THEM (checked against the pages; mention at most one, only if it helps):\n"
            + "\n".join(f"- {f['text']}" for f in web["facts"]) + "\n" if web and web.get("facts") else "")
         + (f"\nTHEIR PHOTO, AS NEMOTRON VL SAW IT: {photo}\n" if photo else "")
@@ -222,7 +250,9 @@ def draft_reply(m: dict, label: dict, scope_res: dict | None, web: dict | None =
                 if later:
                     v.add(f"they asked for it by {max(asked_by):%A, %b} {max(asked_by).day}; the reply moves it to "
                           f"{later[0]:%A, %b} {later[0].day} without saying so. Say it plainly and ask if that works")
-            wrong = times_not_offered(body, (plan or {}).get("slots") or []) if (plan or {}).get("slots") else []
+            if booked and not _names_a_slot(body, [booked]):
+                v.add(f"the reply doesn't confirm the visit in Alex's calendar: {schedule.label(booked)}")
+            wrong = times_not_offered(body, (plan or {}).get("slots") + ([booked] if booked else [])) if (plan or {}).get("slots") else []
             if wrong:
                 v.add(f"the reply names visit times Alex's calendar didn't offer: {', '.join(wrong)}")
             if (plan or {}).get("off_topic") and re.search(r"\b(I'?ll|I will|let me) (check|look|find out|get back)|"
@@ -279,54 +309,81 @@ def draft_reply(m: dict, label: dict, scope_res: dict | None, web: dict | None =
         "send_email", {"to": addr, "subject": subject, "body": e["body"], "in_reply_to": m["id"]},
         summary=f"Reply to {name}: {subject}",
         why=f"{name} wrote: {label.get('one_line', m['subject'])}" if label else f"{name} wrote to you",
-        checks=checks, reasoning=r.reasoning, model_label="Nemotron Super", promises=promised_days)
+        checks=checks, reasoning=r.reasoning, model_label="Nemotron Super", promises=promised_days, answers=m["id"],
+        about={k: v for k, v in (("slots", (plan or {}).get("slots")),
+                                 ("booked", {"date": booked["date"], "time": booked["time"]} if booked else None)) if v})
     if req:
         notify.ask(req)
     return {"approval": req, "dates": dates, "replaced": replaced}
 
 
 ANSWER_WITHIN_DAYS = 3
+FORGET_AFTER_DAYS = 14   # an answer Kept took back, or a second question, is still owed this long
+
+
+def _age(m: dict) -> int:
+    try:
+        return (date.today() - date.fromisoformat(str(m.get("date"))[:10])).days
+    except ValueError:
+        return 10 ** 6
+
+
+def _to_answer(mail_ids: list[str] | None = None) -> list[tuple[dict, dict]]:
+    """One letter a person: their newest that asks for a reply and has none. Older ones without an answer go into the
+    same reply. A No from Alex is an answer (he'll write himself); a draft Kept took back isn't."""
+    from .followups import SAID_NO
+    labels = read_json("labels.json", {})
+    rows = [a for a in approvals.recent(10000) if a["kind"] == "send_email"]
+    by: dict[str, list[dict]] = {}
+    for m in mail.inbox(200):
+        by.setdefault(sender(m)[1], []).append(m)
+    todo = []
+    for addr, theirs in by.items():
+        if mail_ids is not None and not any(m["id"] in mail_ids for m in theirs):
+            continue
+        mine = [a for a in rows if a["args"].get("to", "").lower() == addr]
+        for k in range(len(theirs) - 1, -1, -1):
+            m = theirs[k]
+            lab = labels.get(m["id"]) or {}
+            if lab.get("kind") not in ("lead", "client") or not lab.get("needs_reply"):
+                continue
+            tried = [a for a in mine if still_true.answers(a, m, addr)]
+            if any(a["status"] in ("pending", "done", "approved", "rejected") for a in tried):
+                break
+            if any("letter" not in a and a["status"] == "done" and (a.get("finished") or a["created"]) > (m.get("ts") or m["date"]) for a in mine):
+                break   # sent by a build that didn't note which letter it answered
+            if _age(m) > (FORGET_AFTER_DAYS if tried else ANSWER_WITHIN_DAYS):
+                break
+            if any(SAID_NO.search(x["body"]) for x in theirs[k + 1:]):
+                break   # they have found someone else since: no price and no visit times now
+            todo.append((m, lab))
+            break
+    return todo
 
 
 def answer_new(mail_ids: list[str] | None = None) -> dict:
-    """Draft a reply to every recent email from a client or a lead that asks for one, unless something
-    is already waiting for that person (a reminder, an offer, a review request: those come first).
+    """Draft a reply to everyone whose email asks for one and has none. A reminder, an offer or a nudge waiting for the
+    same person steps back: their question comes first, and tomorrow's jobs write the rest again if it still holds.
     Runs after the morning's other jobs, and after the hourly sort."""
     from .intake import assess
     from .parallel import pmap
     from .research import known
     from .scope import contract_for
 
-    labels = read_json("labels.json", {})
     scopes = {s["mail"]: s for s in read_json("scope.json", [])}
-    waiting = {a["args"].get("to", "").lower() for a in approvals.pending() if a["kind"] == "send_email"}
-    today = date.today()
-    todo = []
-    for m in mail.inbox(200):
-        lab = labels.get(m["id"]) or {}
-        if mail_ids is not None and m["id"] not in mail_ids:
-            continue
-        if lab.get("kind") not in ("lead", "client") or not lab.get("needs_reply"):
-            continue
-        try:
-            if (today - date.fromisoformat(str(m.get("date"))[:10])).days > ANSWER_WITHIN_DAYS:
-                continue
-        except ValueError:
-            continue
-        addr = sender(m)[1]
-        if addr in waiting or any(t["dir"] == "out" and t["ts"] > (m.get("ts") or m["date"]) for t in thread(addr)):
-            continue
-        waiting.add(addr)
-        todo.append((m, lab))
+    todo = _to_answer(mail_ids)
 
     def one(item):
         m, lab = item
         addr = sender(m)[1]
+        from .goodbye import turned_down
+        for old in [] if turned_down(m) else _unanswered(addr, m):   # "Friday at 4:30 works" and, an hour later, a question: the Friday is booked too
+            if not schedule.match_pick(addr, m["body"]) and (pick := schedule.match_pick(addr, old["body"], date.today() - timedelta(days=_age(old)))):
+                schedule.book(pick, sender(m)[0], addr, pick.get("for", "measuring visit"))
         plan = assess(m, None, has_contract=bool(contract_for(addr)), web=known(addr), kind=lab.get("kind") or "lead")
-        return draft_reply(m, lab, scopes.get(m["id"]), web=known(addr), plan=plan, supersede_old=False)
+        return draft_reply(m, lab, scopes.get(m["id"]), web=known(addr), plan=plan)
 
     done = pmap(one, todo)
     drafted = [d["approval"]["id"] for d in done if d.get("approval")]
     journal(f"Answered new mail: {len(drafted)} replies drafted, {len(todo) - len(drafted)} held back")
     return {"considered": len(todo), "drafted": drafted}
-

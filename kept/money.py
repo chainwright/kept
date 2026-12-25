@@ -218,13 +218,13 @@ def chase(today: date | None = None) -> list[dict]:
     """Draft one reminder per overdue invoice that has no reminder waiting."""
     today = today or date.today()
     book = load()
-    waiting = {a["args"].get("invoice") for a in approvals.pending() if a["kind"] == "send_email"}
+    waiting = {a["args"].get("to", "").lower() for a in approvals.pending() if a["kind"] == "send_email"}   # one letter to a person at a time
     # a No to this step of the ladder is an answer; the next step may still ask
     declined = {(a["args"].get("invoice"), a["args"].get("step")) for a in approvals.recent(10000)
                 if a["kind"] == "send_email" and a["status"] == "rejected"}
     asked = []
     for inv in book["invoices"]:
-        if inv.get("paid_on") or str(inv["number"]) in waiting:
+        if inv.get("paid_on") or (inv.get("contact") or "").lower() in waiting:
             continue
         said = promised_day(inv)
         if said and said >= today:
@@ -281,6 +281,7 @@ def chase(today: date | None = None) -> list[dict]:
             continue
         notify.ask(req)
         asked.append(req)
+        waiting.add(req["args"]["to"].lower())
     journal(f"Cash guard: drafted {len(asked)} payment reminder(s)")
     return asked
 

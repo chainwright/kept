@@ -1,7 +1,7 @@
 import json
 from datetime import date, timedelta
 
-from kept import agent, approvals, ledger, store
+from kept import agent, approvals, ledger, store, still_true
 from kept.config import TIERS
 
 TODAY = date.today()
@@ -9,6 +9,7 @@ TODAY = date.today()
 
 def _inbox(rows):
     (store.data_dir() / "inbox.json").write_text(json.dumps(rows))
+    still_true.look()   # the sort that comes before every job
 
 
 MAIL = {"id": "mail:1", "from": "Maria Lopez <maria@bakery.example>", "subject": "Quote for the website",

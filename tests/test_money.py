@@ -1,8 +1,18 @@
 from datetime import date, timedelta
 
-from kept import approvals, money, store
+import pytest
+
+from kept import approvals, democlock, money, store
 
 T = date(2026, 10, 24)
+
+
+@pytest.fixture
+def on_the_day():
+    democlock.install()
+    democlock.set_today(T)
+    yield
+    democlock.uninstall()
 
 
 def _book():
@@ -50,7 +60,7 @@ def test_reminder_with_wrong_amount_or_threat_is_held_back(fake):
     assert any("$850" in p for p in probs) and any("threaten" in p for p in probs)
 
 
-def test_good_reminder_waits_for_yes_and_sending_records_the_step(fake):
+def test_good_reminder_waits_for_yes_and_sending_records_the_step(fake, on_the_day):
     _book()
     fake([("about invoice #118", {"subject": "Invoice #118", "body": "Hi Priya, just a friendly nudge on invoice #118 for $850. Thanks so much, Alex"})])
     [req] = money.chase(today=T)

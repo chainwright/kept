@@ -91,7 +91,7 @@ def candidates(today: date) -> tuple[list[dict], list[dict]]:
         open_work = [i for i in invs if not i.get("paid_on")]
         last = max(datetime.fromisoformat(i["issued"]).date() for i in invs)
         recent = [o for o in sent if (o["contact"].lower() == contact.lower() if o.get("contact") else o["client"] == client) and
-                  (today - datetime.fromisoformat(o["ts"][:10]).date()).days < r["every_days"]]
+                  (today - datetime.fromisoformat(o["ts"][:10]).date()).days < r["every_days"] and approvals.stands(o.get("approval"))]
         owed = [x for x in ledger.open_sorted(today, which="i_owe") if (x.get("contact") or "").lower() == contact.lower()]
         wrote = [m for m in inbox if contact.lower() in m.get("from", "").lower()
                  and (today - datetime.fromisoformat(m["date"][:10]).date()).days <= 7]

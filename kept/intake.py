@@ -153,6 +153,9 @@ COMMERCIAL = re.compile(r"\b(cafe|café|coffee|restaurant|bakery|bar|clinic|dent
 def assess(m: dict, photo: dict | None = None, has_contract: bool = False, web: dict | None = None,
            kind: str = "lead") -> dict:
     name, addr = sender(m)
+    from .goodbye import turned_down
+    if turned_down(m) and not has_contract:
+        return {"job": "other", "what": "", "said_no": True}   # "kitchen" in their goodbye isn't a new enquiry
     # a pick of an offered time is read and booked by code, whatever the model says about the job
     picked = schedule.match_pick(addr, m["body"])
     r = router.ask("plan", _msgs(
@@ -236,6 +239,11 @@ def assess(m: dict, photo: dict | None = None, has_contract: bool = False, web: 
             out["estimate"] = last
             out["payment_plan"] = estimate.payment_plan(int(last["mid"]))
         return out
+    # they already have a visit in the calendar: offering three more times would only move it
+    have = next((e for e in schedule.upcoming(60) if e.get("kind") == "visit" and (e.get("contact") or "").lower() == addr.lower()
+                 and schedule._repair(e) == (job == "small_repair")), None)
+    if have:
+        out["visit"] = f"{schedule.label(have)}"
     if job == "small_repair" and has_contract:
         # Alex is already working at this kitchen under a signed agreement: the scope check decides what's
         # covered and prices any extra; a repair here is never priced as a separate call-out
@@ -244,11 +252,11 @@ def assess(m: dict, photo: dict | None = None, has_contract: bool = False, web: 
         hours = d.get("repair_hours") or 1
         hours = min(6, max(_min_hours(), math.ceil(float(hours)))) if isinstance(hours, (int, float)) else _min_hours()
         out.update(hours=hours, price=math.ceil(hours * _rate()), hardware_note=note("Hardware for repairs", ""))
-        slots = schedule.free_slots(3)
+        slots = [] if have else schedule.free_slots(3)
         schedule.offer(addr, [{**s, "for": "repair visit"} for s in slots])
         out["slots"] = slots
     elif job in ("question", "other") and not has_contract and not out["price_objection"]:
-        slots = schedule.free_slots(3)
+        slots = [] if have else schedule.free_slots(3)
         schedule.offer(addr, [{**s, "for": "visit"} for s in slots])
         out["slots"] = slots
     if job in NEEDS_VISIT:
@@ -283,7 +291,7 @@ def assess(m: dict, photo: dict | None = None, has_contract: bool = False, web: 
         if has_contract:
             out["on_site"] = True  # Alex is already working at their kitchen and can measure there
         else:
-            slots = schedule.free_slots(3)
+            slots = [] if have else schedule.free_slots(3)
             schedule.offer(addr, [{**s, "for": "measuring visit"} for s in slots])
             out["slots"] = slots
     out["ask"] = follow_up_questions(job, m["body"], bool(photo), has_contract,
@@ -303,6 +311,9 @@ def reply_rules(plan: dict) -> tuple[str, set[int], list[str]]:
     job = plan.get("job")
     allowed: set[int] = set()
     must: list[str] = []
+    if plan.get("said_no"):
+        return ("They have decided not to go ahead with Alex. Thank them for telling him and wish them well with the kitchen, in two "
+                "short sentences. No price, no visit times, no question why, no attempt to win them back.", allowed, must)
     if plan.get("not_our_trade"):
         return ("They ask for work Alex doesn't do (Alex builds and fixes kitchens and cabinets only). Say so kindly in "
                 "one or two sentences and suggest they look for the right tradesperson; don't name any company, give no "
@@ -368,7 +379,8 @@ def reply_rules(plan: dict) -> tuple[str, set[int], list[str]]:
                 "possible to the style in their photo (or ask for a photo if they sent none). Since Alex is coming "
                 "anyway: if the photo shows something else worth doing (tired fronts, an old backsplash, a worn "
                 "counter), suggest ONE thing in a sentence, with its 'from' price from Alex's list, and offer to "
-                f"measure for it on the same visit. Offer these times for the repair, exactly as written: {slot_text}." + ask_line,
+                "measure for it on the same visit. " + (f"The repair visit is already booked for {plan['visit']}; name no other times." if plan.get("visit") else
+                f"Offer these times for the repair, exactly as written: {slot_text}.") + ask_line,
                 allowed, must)
     if job in NEEDS_VISIT:
         fp = plan.get("from_price")
@@ -396,7 +408,9 @@ def reply_rules(plan: dict) -> tuple[str, set[int], list[str]]:
         if plan.get("on_site"):
             return ("Alex is already working at their kitchen, so offer to measure there this week. " + price_line + ask_line,
                     allowed, must)
-        return (price_line + f"Offer a free measuring visit at one of these times, exactly as written: {slot_text}. "
+        visit = (f"Their measuring visit is already booked for {plan['visit']}: say you will go through it there, and offer no other times. "
+                 if plan.get("visit") else f"Offer a free measuring visit at one of these times, exactly as written: {slot_text}. ")
+        return (price_line + visit +
                 "If their photo shows a way to make the kitchen nicer or easier to use (more storage, a glass or "
                 "marble-look backsplash, brighter fronts), mention one idea in a sentence." + ask_line, allowed, must)
     if slots:

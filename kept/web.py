@@ -7,7 +7,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -33,12 +33,27 @@ def _telegram_loop() -> None:
             decisions, offset = notify.poll_decisions(offset)
             for aid, yes in decisions:
                 try:
-                    approvals.decide(aid, yes, by="owner (phone)")
+                    done = approvals.decide(aid, yes, by="owner (phone)")
+                    if yes and done["status"] != "done":   # the button said "Done": say it wasn't
+                        notify.tell(f"I didn't send '{done['summary']}': {done.get('note') or done.get('result')}.")
+                        _again()
                 except approvals.GateError:
                     pass
         except Exception:
             time.sleep(10)
         time.sleep(3)
+
+
+def _again() -> None:
+    """Alex said Yes to a reply that had gone stale. It wasn't sent, and the person still has no answer: write it again."""
+    from . import still_true
+    from .reply import answer_new
+    with _busy:
+        try:
+            if ids := still_true.refresh():
+                answer_new(ids)
+        except Exception as e:   # the letter stays unanswered in the records, and the next sort tries again
+            append_audit("job_failed", job="answer again", error=f"{type(e).__name__}: {e}"[:300])
 
 
 def data_dir_has_state() -> bool:
@@ -195,11 +210,14 @@ def _activity(audit: list[dict], limit: int = 40) -> list[dict]:
 
 
 @app.post("/api/approvals/{aid}/{verdict}")
-def decide(aid: str, verdict: str):
+def decide(aid: str, verdict: str, later: BackgroundTasks):
     if verdict not in ("yes", "no"):
         raise HTTPException(400, "yes or no")
     try:
-        return approvals.decide(aid, verdict == "yes", by="owner (web)")
+        done = approvals.decide(aid, verdict == "yes", by="owner (web)")
+        if done["status"] == "replaced" and done.get("again"):
+            later.add_task(_again)
+        return done
     except approvals.GateError as e:
         raise HTTPException(409, str(e))
 
@@ -264,6 +282,9 @@ def run(job: str):
             # the recorded morning has already read this inbox; a live run starts from the fresh week
             from .seed import seed
             seed(force=True)
+        if job not in ("day", "triage"):   # those two read the mail themselves
+            from . import still_true
+            still_true.look()
         result = JOBS[job]()
         if recorded and str(result.get("triage")).startswith("stopped"):
             # nothing could be read: put the recorded morning back rather than leave the visitor an empty week

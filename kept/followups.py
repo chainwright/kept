@@ -66,7 +66,7 @@ def candidates(today: date | None = None) -> tuple[list[dict], list[dict]]:
                    "they signed: that's a client, not a quiet lead" if contract_for(addr) or hired.get(addr, "") >= (given or "9") else
                    "they said no" if any(x["dir"] == "in" and SAID_NO.search(x["body"]) for x in t[-3:]) else
                    "something to them is already waiting for Yes" if addr in waiting else
-                   "nudged once already" if addr in nudged else
+                   "nudged once already" if addr in nudged and approvals.stands((nudged[addr] if isinstance(nudged[addr], dict) else {}).get("approval")) else
                    f"only {days} day(s) since Alex's last message" if days < AFTER_DAYS else None)
         info = {"contact": addr, "days": days, "estimate": est, "topic": _topic(t, est.get("job", "")), "visited": visit or None}
         (skipped if why_not else ok).append({**info, "why_not": why_not} if why_not else info)
@@ -130,12 +130,12 @@ def propose(today: date | None = None) -> dict:
                                 summary=f"Check in with {name}: the estimate went quiet ({c['days']} days)",
                                 why=f"Kept gave {first} a preliminary ${low:,}–${high:,} estimate and heard nothing since",
                                 checks=[f"greets {first}", "only the estimate they already have", "an easy way out"],
-                                reasoning=r.reasoning, model_label="Nemotron Super")
+                                reasoning=r.reasoning, model_label="Nemotron Super", about={"slots": slots} if slots else None)
         if req:
             notify.ask(req)
             with locked():
                 rows = read_json(FILE, {})
-                rows[c["contact"]] = now_iso()
+                rows[c["contact"]] = {"ts": now_iso(), "approval": req["id"]}
                 write_json(FILE, rows)
             drafted.append(req["id"])
     journal(f"Quiet leads: {len(drafted)} gentle check-ins drafted, {len(skipped)} left alone")

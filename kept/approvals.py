@@ -22,17 +22,9 @@ class GateError(PermissionError):
     pass
 
 
-def _stale(a: dict) -> str | None:
-    """What has changed since this draft was written that makes it wrong to send now, Yes or not."""
-    from . import ledger, money
-    if a["args"].get("invoice"):
-        inv = next((i for i in money.load()["invoices"] if str(i["number"]) == str(a["args"]["invoice"])), None)
-        if inv and inv.get("paid_on"):
-            return f"invoice #{inv['number']} was paid on {inv['paid_on']}"
-    row = next((r for r in ledger.items() if r["id"] == a.get("ledger_id")), None)
-    if row and row["status"] != "open":
-        return f"'{row['text']}' is already closed ({row['status']}: {row.get('note', '')})"
-    return None
+def stands(aid: str | None) -> bool:
+    """Did this draft go out, wait, or get a No? One Kept took back itself was never said to anybody."""
+    return next((a["status"] != "replaced" for a in _all() if a["id"] == aid), True)
 
 
 def _after(a: dict) -> None:
@@ -78,9 +70,12 @@ def get(aid: str) -> dict:
 
 def _propose(kind: str, args: dict, *, summary: str, why: str, checks: list[str] | None = None,
             ledger_id: str | None = None, reasoning: str = "", model_label: str = "",
-             promises: list[dict] | None = None) -> dict | None:
+             promises: list[dict] | None = None, answers: str | None = None, about: dict | None = None) -> dict | None:
     """Queue an action. Returns the request (nothing has happened yet), or None if another
-    message to the same person is already waiting for the owner."""
+    message to the same person is already waiting for the owner.
+    answers: the letter this replies to. about: the visit times it offers or confirms. Both are what still_true reads
+    on the day it is sent."""
+    from . import still_true
     if kind not in _ACTIONS:
         raise GateError(f"unknown action '{kind}'")
     rows = _all()
@@ -91,6 +86,12 @@ def _propose(kind: str, args: dict, *, summary: str, why: str, checks: list[str]
     # one message to a person at a time: in a live run three different jobs queued three
     # emails to the same client, and two of them contradicted each other
     if kind == "send_email":
+        from .goodbye import declined
+        no = None if args.get("invoice") else declined(args.get("to", ""))
+        if no and no["id"] != answers:
+            append_audit("approval_skipped", action=kind, to=args.get("to"), said_no=no["id"])
+            journal(f"Held a message to {args.get('to')}: they hired someone else")
+            return None
         for a in rows:
             if a["status"] == "pending" and a["kind"] == "send_email" and \
                     a["args"].get("to", "").lower() == str(args.get("to", "")).lower():
@@ -102,6 +103,9 @@ def _propose(kind: str, args: dict, *, summary: str, why: str, checks: list[str]
            "model_label": model_label, "status": "pending", "created": now_iso()}
     if promises:
         req["promises"] = promises
+    if kind == "send_email":
+        req["letter"] = still_true.last_letter(args.get("to", ""))   # the last thing they had said when this was written
+    req.update({k: v for k, v in (("answers", answers), ("about", about)) if v})
     rows.append(req)
     write_json(FILE, rows)
     append_audit("approval_requested", id=req["id"], action=kind, summary=summary)
@@ -136,10 +140,13 @@ def _execute(aid: str) -> dict:
         if needs and a["status"] != "approved":
             append_audit("gate_blocked", id=aid, action=a["kind"], status=a["status"])
             raise GateError(f"'{a['kind']}' needs the owner's Yes; status is {a['status']}")
-        stale = _stale(a)
+        from . import still_true
+        stale = still_true.why_not(a)
         if stale:
             a["status"], a["result"], a["finished"] = "replaced", f"not sent: {stale}", now_iso()
             a["note"] = stale
+            if a.get("answers"):
+                a["again"] = True
             write_json(FILE, rows)
             append_audit("action", id=aid, action=a["kind"], status="not_sent", result=a["result"][:300])
             journal(f"Did not send '{a['summary']}': {stale}")
@@ -173,9 +180,12 @@ def propose(*a, **k):
         return _propose(*a, **k)
 
 
-def decide(*a, **k):
+def decide(aid: str, yes: bool, by: str = "owner"):
+    if yes:
+        from . import still_true
+        still_true.look()   # mail is sorted once an hour; they may have written in this one
     with locked():
-        return _decide(*a, **k)
+        return _decide(aid, yes, by=by)
 
 
 def execute(*a, **k):
