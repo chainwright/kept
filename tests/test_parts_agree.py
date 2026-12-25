@@ -249,6 +249,8 @@ def test_money_that_came_today_does_not_vanish():
 @pytest.mark.parametrize("quote,due,yes", [
     ("I'll send the revised quote by Wednesday, October 28.", "2026-10-28", True),
     ("I will send you the colour samples tomorrow.", "2026-10-25", True),
+    ("I'm late on the revised quote; you'll have it by Monday, Oct 26.", "2026-10-26", True),
+    ("Monday, November 2 I can send you a written quote for the full remodel.", "2026-11-02", True),
     ("I can do a free measuring visit Monday, Oct 26 at 5:30 pm, Tuesday, Oct 27 at 4:30 pm.", "2026-10-26", False),
     ("I have these times: Tuesday, Oct 27 at 4:30 pm or Thursday, Oct 29 at 4:30 pm. Let me know which works, and I'll confirm.", "2026-10-27", False),
     ("If you have measurements, send them along by Monday, November 2 and I'll tighten up the number.", "2026-11-02", False),
@@ -278,3 +280,11 @@ def test_january_in_december_is_next_week():
     assert not say("I'll come Tuesday, January 5th, or Friday, January 5.")  # the 5th is a Tuesday
     assert v.resolve_when("by Jan 4", t) == date(2027, 1, 4) and v.resolve_when("by 1/5", t) == date(2027, 1, 5)
     assert v.dates_in("since December 20", date(2027, 1, 3)) == [date(2026, 12, 20)]
+
+def test_a_signed_client_asking_for_more_is_checked_against_the_agreement(fake):
+    (data_dir()/"contracts").mkdir(exist_ok=True); (data_dir()/"contracts"/"maria@x.example.md").write_text("Laminate countertops. Not included: backsplash tile.")
+    q = {"request": "Tile the backsplash behind the stove", "verdict": "out_of_scope", "agreement_quote": "Not included: backsplash tile", "email_quote": "tile the backsplash behind the stove", "reason": "x", "hours_low": 4, "hours_high": 6}
+    fake([("Classify this email", {"kind": "lead", "needs_reply": True, "one_line": "wants a backsplash"}), ("List each piece of WORK", {"requests": [q]}),
+          ("Find two kinds of promise", {"mine": [{"text": "Tile Maria's backsplash behind the stove", "due": None, "quote": "tile the backsplash behind the stove"}], "theirs": []})])
+    one = agent._triage_one(letter("n", "Maria", "maria@x.example", "Could you tile the backsplash behind the stove?"))
+    assert one["cls"]["kind"] == "client" and one["scope"]["requests"][0]["verdict"] == "out_of_scope" and ledger.items("open") == []

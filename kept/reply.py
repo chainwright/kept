@@ -53,10 +53,12 @@ def _gives_a_day(p: dict, body: str, today: date) -> bool:
     """"I'll send the quote by Tuesday" is a promise with a day. Offering visit times isn't ("I can come Monday or
     Tuesday"), and neither is the day the client has ("send the photos by Friday and I'll take a look")."""
     said = next((s for s in re.split(r"(?<=[.!?])\s+|\n+", body) if p["quote"][:40].lower() in s.lower()), p["quote"])
-    mine = re.search(r"\b(?:I|we)(?:'|\u2019)?(?:ll| will)\b(.*)", said, re.I | re.S)
+    mine = re.search(r"\b(?:(?:I|we)(?:(?:'|\u2019)ll| will| can (?:send|have|get|finish|deliver|bring))|"
+                     r"you(?:(?:'|\u2019)ll| will) (?:have|get|receive)|(?:it|they)(?:(?:'|\u2019)ll| will) be)\b(.*)", said, re.I | re.S)
     if not mine or re.search(r"\b(visit|measure|measuring|come by|stop by|see you|which (?:time|day|one)|let me know)\b", said, re.I):
         return False
-    return p["due"][:10] in {d.isoformat() for d in dates_in(mine.group(1), today)} or \
+    lead = said[:mine.start()].strip()  # "Monday, November 2 I can send you the quote"
+    return p["due"][:10] in {d.isoformat() for d in dates_in(mine.group(1) + (" " + lead if len(lead) < 30 else ""), today)} or \
         bool(p.get("when_words")) and p["when_words"].lower() in mine.group(1).lower()
 
 

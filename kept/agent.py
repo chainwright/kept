@@ -124,6 +124,12 @@ def _triage_one(m: dict) -> dict:
     if not v:
         _abstain("triage", m["subject"], v, cls)
         return out
+    if cls["kind"] == "lead":
+        from .scope import contract_for
+        if contract_for(sender(m)[1]):
+            # someone with a signed agreement is a client, also when they ask for something new: as a "lead" their
+            # extra work skipped the check against the agreement and went on Alex's list as if promised
+            cls["kind"] = "client"
     out["cls"] = cls
     pending_decision = []
     if cls["kind"] == "client":
