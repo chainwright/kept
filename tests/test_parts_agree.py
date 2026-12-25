@@ -288,3 +288,12 @@ def test_a_signed_client_asking_for_more_is_checked_against_the_agreement(fake):
           ("Find two kinds of promise", {"mine": [{"text": "Tile Maria's backsplash behind the stove", "due": None, "quote": "tile the backsplash behind the stove"}], "theirs": []})])
     one = agent._triage_one(letter("n", "Maria", "maria@x.example", "Could you tile the backsplash behind the stove?"))
     assert one["cls"]["kind"] == "client" and one["scope"]["requests"][0]["verdict"] == "out_of_scope" and ledger.items("open") == []
+
+def test_it_is_the_quote_named_earlier_in_the_sentence(fake):
+    a = ledger.add("Send Maria the revised quote", who="Maria", contact="maria@x.example", due=D(-1)); d = T + timedelta(days=3)
+    said = f"I'll send it by {d:%A}, {d:%b} {d.day}"
+    fake([("You draft replies for", {"subject": "Re", "body": f"Hi Maria, sorry, I'm late on the revised quote; {said}.\n\nAlex"}),
+          ("List every promise", {"promises": [{"text": said, "due": d.isoformat(), "when_words": f"by {d:%A}, {d:%b} {d.day}", "quote": said}]})])
+    r = reply.draft_reply(letter("m", "Maria", "maria@x.example", "How is the quote coming along?"), {"one_line": "x"}, None)
+    approvals.decide(r["approval"]["id"], True)
+    assert [(x["id"], x["due"]) for x in ledger.items("open")] == [(a["id"], d.isoformat())]

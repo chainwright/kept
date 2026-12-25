@@ -49,10 +49,14 @@ QUOTE_BY_DAY = re.compile(rf"\b(quote|estimate|price)\b[^.\n]{{0,60}}\b(by|befor
                           rf"|\b(quote|estimate)\b[^.\n]{{0,25}}\bon\s+{_DAY}", re.I)
 
 
+def _sentence(p: dict, body: str) -> str:
+    return next((s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", body) if p["quote"][:40].lower() in s.lower()), p["quote"])
+
+
 def _gives_a_day(p: dict, body: str, today: date) -> bool:
     """"I'll send the quote by Tuesday" is a promise with a day. Offering visit times isn't ("I can come Monday or
     Tuesday"), and neither is the day the client has ("send the photos by Friday and I'll take a look")."""
-    said = next((s for s in re.split(r"(?<=[.!?])\s+|\n+", body) if p["quote"][:40].lower() in s.lower()), p["quote"])
+    said = _sentence(p, body)
     mine = re.search(r"\b(?:(?:I|we)(?:(?:'|\u2019)ll| will| can (?:send|have|get|finish|deliver|bring))|"
                      r"you(?:(?:'|\u2019)ll| will) (?:have|get|receive)|(?:it|they)(?:(?:'|\u2019)ll| will) be)\b(.*)", said, re.I | re.S)
     if not mine or re.search(r"\b(visit|measure|measuring|come by|stop by|see you|which (?:time|day|one)|let me know)\b", said, re.I):
@@ -253,7 +257,8 @@ def draft_reply(m: dict, label: dict, scope_res: dict | None, web: dict | None =
                     else:
                         v.add("the reply promises a date Alex usually misses, and the safer wording couldn't be checked")
                 # the days this email gives go on Alex's list the moment it is sent (a booked visit already is)
-                promised_days = [{"text": p["text"], "due": p["due"][:10], "quote": p["quote"], "who": name}
+                # ("I'm late on the revised quote; I'll send it by Monday": what "it" is stands earlier in the sentence)
+                promised_days = [{"text": _sentence(p, body) if re.search(r"\b(it|them|that|this)\b", p["text"], re.I) else p["text"], "due": p["due"][:10], "quote": p["quote"], "who": name}
                                  for p in pc.get("promises", []) if p.get("due") and _gives_a_day(p, body, today)]
             e["body"] = body
         if v or tries >= 3:
