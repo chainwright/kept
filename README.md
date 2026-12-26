@@ -215,8 +215,9 @@ on Nov 1 and the forecast is $116 short, whenever you open it. The hourly and da
 demo (they would rewrite the recorded morning against the real date); "Run morning loop" runs it live. Demo mode lets a visitor write to Alex as a client. It loads a made-up week for Alex, a one-person kitchen contractor
 in Portland: nine emails, two signed agreements, a calendar, a money book, a price guide and eight
 weeks of history. Sample photos (`demo_media/`) were generated for the demo.
-Tests: `.venv/bin/python -m pytest -q` (381). Random weeks of Alex's life with a made-up model, no key needed:
-`.venv/bin/python -m tests.weeks_walk 1 20 30` (first number, how many, days). Live evaluation on Nemotron (costs model credits, about
+Tests: `.venv/bin/python -m pytest -q` (394). Random weeks of Alex's life with a made-up model, no key needed:
+`.venv/bin/python -m tests.weeks_walk 1 20 30` (first number, how many, days). Add `disk`
+and the disk is full for spells: a letter that went out is never called unsent, and one Kept can't note is never sent. Live evaluation on Nemotron (costs model credits, about
 $0.10 a run), every check written in code:
 
 ```bash

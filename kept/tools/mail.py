@@ -23,7 +23,7 @@ from pathlib import Path
 
 from ..approvals import action
 from ..config import settings
-from ..store import data_dir, local_day, now_iso
+from ..store import data_dir, local_day, now_iso, whole
 from ..validators import own_words
 
 
@@ -138,7 +138,7 @@ def _deliver(to: str, subject: str, body: str) -> str:
     if settings.demo or not settings.smtp_host:
         # two people can share the part before the @ ("info@"), and two letters can go out in one second
         out = data_dir() / "outbox" / f"{now_iso().replace(':', '-')}_{to.split('@')[0]}_{uuid.uuid4().hex[:6]}.json"
-        out.write_text(json.dumps({"to": to, "subject": subject, "body": body, "ts": now_iso(),
+        whole(out, json.dumps({"to": to, "subject": subject, "body": body, "ts": now_iso(),
                                    "note": "demo mode: written to outbox, not sent"}, indent=1))
         return f"demo: saved to outbox/{out.name}"
     msg = MIMEText(body)

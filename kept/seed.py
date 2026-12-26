@@ -6,7 +6,7 @@ import json
 import shutil
 from datetime import date, timedelta
 
-from .store import data_dir, write_json
+from .store import data_dir, wiped, write_json
 
 
 def _d(days: int) -> str:
@@ -251,6 +251,7 @@ def seed(force: bool = False) -> None:
     if force:
         for p in d.iterdir():
             shutil.rmtree(p) if p.is_dir() else p.unlink()
+        wiped()
         d = data_dir()
     (d / "inbox.json").write_text(json.dumps(inbox(), indent=1))
     (d / "notes.md").write_text(NOTES)

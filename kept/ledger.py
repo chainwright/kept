@@ -127,13 +127,13 @@ def _add(text: str, *, who: str = "", due: str | None = None, source: str = "",
     row = {"id": uuid.uuid4().hex[:8], "text": text, "who": who, "due": due, "source": source,
            "origin": origin, "contact": contact, "direction": direction, "quote": quote, "status": "open", "created": now_iso(), "history": []}
     rows.append(row)
-    write_json(FILE, rows)
+    write_json(FILE, rows, new=origin == "owner")
     append_audit("ledger_add", id=row["id"], text=text, who=who, due=due, origin=origin)
     journal(f"New commitment {row['id']}: {text}" + (f" (to {who})" if who else "") + (f", due {due}" if due else ""))
     return row
 
 
-def _close(item_id: str, resolution: str, note: str) -> dict:
+def _close(item_id: str, resolution: str, note: str, new: bool = False) -> dict:
     """Close only with a reason a person can read later."""
     if resolution not in RESOLUTIONS:
         raise LedgerError(f"resolution must be one of {RESOLUTIONS}")
@@ -147,7 +147,7 @@ def _close(item_id: str, resolution: str, note: str) -> dict:
             r["status"] = resolution
             r["closed"] = now_iso()
             r["note"] = note.strip()
-            write_json(FILE, rows)
+            write_json(FILE, rows, new)
             append_audit("ledger_close", id=item_id, resolution=resolution, note=note)
             journal(f"Closed {item_id} as {resolution}: {note}")
             return r

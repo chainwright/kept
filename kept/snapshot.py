@@ -16,7 +16,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from .config import ROOT
-from .store import data_dir
+from .store import data_dir, wiped
 
 SNAP = ROOT / "demo_snapshot"
 META = "snapshot.json"
@@ -87,6 +87,7 @@ def restore(today: date | None = None, *, shift: bool = False) -> dict:
     dst = data_dir()
     for p in dst.iterdir():
         shutil.rmtree(p) if p.is_dir() else p.unlink()
+    wiped()
     for f in SNAP.rglob("*"):
         rel = f.relative_to(SNAP)
         target = dst / Path(shift_text(str(rel), days, recorded))  # journal/YYYY-MM-DD.md

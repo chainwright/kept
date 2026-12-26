@@ -16,7 +16,7 @@ from pathlib import Path
 from . import approvals, calibration, ledger
 from .agent import SKILLS, _abstain, _msgs, read_notes_owner, skill
 from .llm import router
-from .store import journal, now_iso
+from .store import journal, now_iso, whole
 from .validators import Verdict, sendable_text, shape
 
 SKILL_TARGETS = ("follow_up", "extract", "brief")
@@ -150,6 +150,6 @@ def add_rule(args: dict) -> str:
     if "## Learned from your history" not in text:
         text = text.rstrip() + "\n\n## Learned from your history\n"
     text = text.rstrip() + f"\n- {args['rule']} _(added {now_iso()[:10]}: {args['evidence']})_\n"
-    p.write_text(text)
+    whole(p, text)
     journal(f"Learned a rule for {args['skill']}: {args['rule']}")
     return f"added to your copy of skills/{args['skill']}.md"

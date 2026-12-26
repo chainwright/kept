@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from . import agent, approvals, democlock, calibration, checkins, followups, growth, learn, ledger, media, memory_qa, money, offers, precheck, rescue, scope
 from .config import ROOT, TIERS, settings
 from .llm import ROUTES, BudgetExceeded, ModelDown, router
-from .store import append_audit, now_iso, read_audit, read_json
+from .store import NotWritten, append_audit, now_iso, read_audit, read_json
 from .tools import mail, notify  # noqa: F401  (registers actions)
 
 WEB = ROOT / "web"
@@ -26,19 +26,31 @@ JOBS = {"triage": agent.triage_inbox, "follow_ups": agent.follow_ups, "watch": a
 _busy = threading.Lock()
 
 
+def _from_phone(aid: str, yes: bool) -> None:
+    """One press on the phone. Telegram won't repeat it, so whatever goes wrong is said there, and the next press still counts."""
+    try:
+        done = approvals.decide(aid, yes, by="owner (phone)")
+        if yes and done["status"] != "done":   # the button said "Got it": say it wasn't sent
+            notify.tell(f"I didn't send '{done['summary']}': {done.get('note') or done.get('result')}.")
+            _again()
+    except approvals.GateError:
+        pass
+    except Exception as e:
+        append_audit("job_failed", job="phone", id=aid, error=f"{type(e).__name__}: {e}"[:300])
+        try:
+            notify.tell(f"{e} The buttons above still work." if isinstance(e, NotWritten) else
+                        "Something went wrong with that one. Look at it in Kept before you press again.")
+        except Exception:
+            pass
+
+
 def _telegram_loop() -> None:
     offset = 0
     while True:
         try:
             decisions, offset = notify.poll_decisions(offset)
             for aid, yes in decisions:
-                try:
-                    done = approvals.decide(aid, yes, by="owner (phone)")
-                    if yes and done["status"] != "done":   # the button said "Done": say it wasn't
-                        notify.tell(f"I didn't send '{done['summary']}': {done.get('note') or done.get('result')}.")
-                        _again()
-                except approvals.GateError:
-                    pass
+                _from_phone(aid, yes)
         except Exception:
             time.sleep(10)
         time.sleep(3)
@@ -79,6 +91,7 @@ async def lifespan(app: FastAPI):
         # "today" is the owner's day, also when Kept runs on a server that keeps UTC
         os.environ["TZ"] = settings.timezone
         time.tzset()
+    approvals.after_restart()
     start()
     if notify.enabled():
         threading.Thread(target=_telegram_loop, daemon=True).start()
@@ -103,6 +116,12 @@ async def _model_down(_, e: ModelDown):
     return JSONResponse({"detail": "The model service Kept runs on (Nebius) isn't answering right now, so Kept stopped here "
                                    "and nothing was sent. The problem isn't on your side. Try again in a few minutes."},
                         status_code=503)
+
+
+@app.exception_handler(NotWritten)
+async def _not_written(_, e: NotWritten):
+    from fastapi.responses import JSONResponse
+    return JSONResponse({"detail": str(e)}, status_code=503)
 
 
 @app.exception_handler(Exception)
@@ -246,7 +265,7 @@ class Close(BaseModel):
 @app.post("/api/ledger/{item_id}/close")
 def close_item(item_id: str, body: Close):
     try:
-        return ledger.close(item_id, body.resolution, body.note)
+        return ledger.close(item_id, body.resolution, body.note, new=True)
     except ledger.LedgerError as e:
         raise HTTPException(400, str(e))
 

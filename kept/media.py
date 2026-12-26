@@ -13,7 +13,7 @@ from pathlib import Path
 
 import httpx
 
-from .store import append_audit, data_dir, journal, locked, now_iso, read_json, write_json
+from .store import append_audit, data_dir, journal, locked, now_iso, read_json, whole, write_json
 
 FILE = "media.json"
 SHOT = "https://image.thum.io/get/width/1200/crop/900/noanimate/{url}"
@@ -67,7 +67,7 @@ def save_upload(client: str, which: str, filename: str, data: bytes) -> dict:
     if len(data) > 8_000_000:
         raise ValueError("photo is larger than 8 MB")
     p = folder(client) / f"{which}{ext}"
-    p.write_bytes(data)
+    whole(p, data)
     return record(client, which, p, "photo from the owner")
 
 

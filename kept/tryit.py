@@ -15,7 +15,7 @@ from datetime import date
 
 from . import approvals, ledger
 from .llm import BudgetExceeded, ModelDown
-from .store import data_dir, locked, now_iso, read_audit, read_json, write_json
+from .store import data_dir, locked, now_iso, read_audit, read_json, whole, write_json
 
 # who a visitor can write as, and what Kept knows about each of them in the demo week
 PEOPLE = [
@@ -77,7 +77,7 @@ def _save_photo(mid: str, image: str):
     d = data_dir() / "media" / "inbox"
     d.mkdir(parents=True, exist_ok=True)
     p = d / f"{mid.replace(':', '-')}.{'jpg' if m.group(1) in ('jpeg', 'jpg') else m.group(1)}"
-    p.write_bytes(raw)
+    whole(p, raw)
     return Path(p)
 
 

@@ -2,7 +2,10 @@
 Yes, No, or nothing for days; the model talks nonsense now and then, or is out. Every letter is held to the day it is SENT, not
 the day it was drafted, and every evening the calendar, the promises, the money and the letters must tell one story.
 
-python -m tests.weeks_walk <first number> <how many> [days]"""
+python -m tests.weeks_walk <first number> <how many> [days] [disk]    disk: for spells, the disk is full while Kept works"""
+import builtins
+import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -35,6 +38,40 @@ class Quick:
 
 class Wrong(AssertionError):
     pass
+
+
+class Disk:
+    """When it is full: a file opened for writing is emptied, one line gets half way, and then the write fails."""
+    def __init__(self):
+        self.full, self.open, self.fdopen = False, builtins.open, os.fdopen
+
+    def fail(self):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    def opens(self, p, mode="r", *a, **k):
+        f = self.open(p, mode, *a, **k)
+        if self.full and mode[0] in "wa" and str(p).startswith(str(data_dir())):
+            half = "{\"ts\": \"20"
+            f.write(half.encode() if "b" in mode else half)
+            f.close()
+            self.fail()
+        return f
+
+    def fdopens(self, fd, *a, **k):
+        f = self.fdopen(fd, *a, **k)
+        if self.full:
+            f.close()
+            self.fail()
+        return f
+
+    @contextlib.contextmanager
+    def fine(self):
+        """The world outside writes what it writes; only Kept meets the full disk."""
+        was, self.full = self.full, False
+        try:
+            yield
+        finally:
+            self.full = was
 
 
 def day_words(d):
@@ -138,8 +175,9 @@ class Model:
 
 
 class Walk:
-    def __init__(self, seed):
+    def __init__(self, seed, disk=None):
         self.r, self.model, self.log, self.n = random.Random(seed), Model(seed), [], 0
+        self.disk = disk
         r = self.r
         import shutil
         for x in data_dir().iterdir():
@@ -220,13 +258,21 @@ class Walk:
             a = self.r.choice(l)
             yes = self.r.random() < .8
             before = {f.name for f in (data_dir() / "outbox").iterdir()}
-            done = approvals.decide(a["id"], yes)
+            try:
+                done = approvals.decide(a["id"], yes)
+            except ValueError as e:                                           # the disk is full: he is told, and nothing has gone
+                if not (self.disk and self.disk.full and "can't save" in str(e)):
+                    raise
+                if {f.name for f in (data_dir() / "outbox").iterdir()} != before or approvals.get(a["id"])["status"] != "pending":
+                    raise Wrong("told that nothing was sent, and it was") from None
+                self.log.append(f"{self.day} Yes to {a['summary']!r}: {e}")
+                return
             self.log.append(f"{self.day} {'Yes' if yes else 'No'} to {a['summary']!r} drafted {a['created'][:10]} -> {done['status']} {done.get('note', '')}")
             if yes and done["status"] == "done" and a["kind"] == "send_email":
                 if len({f.name for f in (data_dir() / "outbox").iterdir()} - before) != 1:
                     raise Wrong("a letter that went out left no copy")
                 self.letter_is_true(done)
-            elif yes and done["status"] == "failed":
+            elif yes and done["status"] == "failed" and not (self.disk and self.disk.full):
                 raise Wrong(f"sending failed: {done['result']}")
 
     def alex_does_it(self):
@@ -305,7 +351,11 @@ class Walk:
             if any(str(v).startswith("failed") for v in rep.values()):
                 raise Wrong(f"a job failed: {[(k, v) for k, v in rep.items() if str(v).startswith('failed')]}")
             for _ in range(self.r.randrange(1, 8)):
-                self.r.choices([self.somebody_writes, self.somebody_pays, self.alex_decides, self.alex_does_it, self.hour], [6, 1, 6, 1, 3])[0]()
+                go = self.r.choices([self.somebody_writes, self.somebody_pays, self.alex_decides, self.alex_does_it, self.hour], [6, 1, 6, 1, 3])[0]
+                if self.disk and self.r.random() < .3:
+                    self.disk.full = not self.disk.full
+                with self.disk.fine() if self.disk and go in (self.somebody_writes, self.somebody_pays) else contextlib.nullcontext():
+                    go()
             self.model.out = False
             self.hour()
             self.evening()
@@ -350,11 +400,14 @@ class Walk:
                     raise Wrong(f"{t['who']['name']} wrote on {t['day']} and nobody answered: {m['body']!r}; thread {[(x['dir'], x['ts'][:10], x['subject']) for x in th]}")
 
 
-def walk(seed, days=30):
+def walk(seed, days=30, disk=False):
     from kept import research, store
     from kept.tools import search
     settings_was, backend = settings.daily_budget_usd, llm.router.backend
-    stubs = [(store, "json", Quick), (search, "search", lambda *a, **k: []), (research, "look_up", lambda *a, **k: None)]
+    d = Disk() if disk else None
+    if hasattr(store, "wiped"):
+        store.wiped()
+    stubs = ([(builtins, "open", d.opens), (os, "fdopen", d.fdopens)] if d else []) + [(store, "json", Quick), (search, "search", lambda *a, **k: []), (research, "look_up", lambda *a, **k: None)]
     kept_ = [(m, k, getattr(m, k)) for m, k, _ in stubs]
     democlock.install()
     object.__setattr__(settings, "daily_budget_usd", 1e9)
@@ -362,14 +415,21 @@ def walk(seed, days=30):
     try:
         for m, k, v in stubs:
             setattr(m, k, v)
-        w = Walk(seed)
+        w = Walk(seed, d)
         llm.router.backend = w.model
         llm.router._resolved.clear()
         w.run(days)
         return "", w.log
     except Wrong as e:
         return str(e), w.log
+    except (OSError, KeyError, TypeError, ValueError, AttributeError) as e:   # out of our own code
+        if not d:
+            raise
+        import traceback
+        return f"a crash in Kept: {type(e).__name__}", (w.log if w else []) + [traceback.format_exc()]
     finally:
+        if d:
+            d.full = False
         llm.router.backend = backend
         llm.router._resolved.clear()
         object.__setattr__(settings, "daily_budget_usd", settings_was)
@@ -379,10 +439,11 @@ def walk(seed, days=30):
 
 
 if __name__ == "__main__":
-    a, n, days = (int(x) for x in (sys.argv[1:] + ["30"])[:3])
+    disk = "disk" in sys.argv
+    a, n, days = (int(x) for x in ([x for x in sys.argv[1:] if x.isdigit()] + ["30"])[:3])
     bad = {}
     for s in range(a, a + n):
-        why, log = walk(s, days)
+        why, log = walk(s, days, disk)
         if why:
             bad.setdefault(re.split(r"[(:<\[]", why)[0][:60], []).append((s, why, log))
     for k, v in sorted(bad.items(), key=lambda x: -len(x[1])):

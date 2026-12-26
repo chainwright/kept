@@ -57,6 +57,9 @@ def poll_decisions(offset: int = 0) -> tuple[list[tuple[str, bool]], int]:
         verb, _, aid = cq.get("data", "").partition(":")
         if verb in ("yes", "no") and aid:
             out.append((aid, verb == "yes"))
-            _call("answerCallbackQuery", callback_query_id=cq["id"],
-                  text="Done" if verb == "yes" else "Cancelled")
+            try:
+                _call("answerCallbackQuery", callback_query_id=cq["id"],
+                      text="Got it" if verb == "yes" else "Cancelled")
+            except httpx.HTTPError:   # Telegram stops taking this after a few minutes; the owner's word still counts
+                pass
     return out, offset

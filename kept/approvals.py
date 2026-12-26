@@ -122,7 +122,7 @@ def _decide(aid: str, yes: bool, *, by: str = "owner") -> dict:
             a["status"] = "approved" if yes else "rejected"
             a["decided"] = now_iso()
             a["by"] = by
-            write_json(FILE, rows)
+            write_json(FILE, rows, new=yes)   # a Yes that can't be noted sends nothing (store.NotWritten)
             append_audit("approval_decided", id=aid, yes=yes, by=by)
             journal(f"Owner said {'Yes' if yes else 'No'} to: {a['summary']}")
             if yes:
@@ -161,9 +161,28 @@ def _execute(aid: str) -> dict:
         append_audit("action", id=aid, action=a["kind"], status=a["status"], result=str(a["result"])[:300])
         journal(f"{a['kind']} {a['status']}: {a['summary']}")
         if a["status"] == "done":
-            _after(a)
+            try:
+                _after(a)
+            except Exception as e:   # it went out: nothing that fails from here on may read as "not sent"
+                append_audit("job_failed", job="after sending", id=aid, error=f"{type(e).__name__}: {e}"[:300])
         return a
     raise GateError(f"no approval {aid}")
+
+
+def after_restart() -> None:
+    """A Yes that has no result was being carried out when Kept stopped. It may have gone out or not, and only the mailbox
+    knows: say so, rather than show it as sent or send it twice."""
+    with locked():
+        rows = _all()
+        cut = [a for a in rows if a["status"] == "approved"]
+        for a in cut:
+            a.update(status="failed", finished=now_iso(), result="Kept stopped while this was going out. "
+                     "Look in your Sent folder before you send it again.")
+        if cut:
+            write_json(FILE, rows)
+            for a in cut:
+                append_audit("action", id=a["id"], action=a["kind"], status="failed", result=a["result"])
+                journal(f"Not sure this went out, Kept stopped halfway: {a['summary']}")
 
 
 def run_unguarded(kind: str, args: dict) -> Any:
