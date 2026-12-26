@@ -361,10 +361,12 @@ class Letter(BaseModel):
 
 @app.get("/api/next_visit")
 def next_visit():
-    """The first free measuring time in Alex's calendar, for the 'Next free visit' badge on Alex's site."""
-    from . import schedule
+    """The first free measuring time in Alex's calendar, for the 'Next free visit' badge on Alex's site, and the day
+    the demo's calendar stands on: without it a visitor in December is offered a visit in October and sees a fault."""
+    from . import democlock, schedule
     slots = schedule.free_slots(1)
-    return {"label": slots[0]["label"] if slots else None}
+    day = democlock.frozen()
+    return {"label": slots[0]["label"] if slots else None, "demo_day": f"{day:%A, %b} {day.day}" if day else None}
 
 
 @app.get("/api/people")

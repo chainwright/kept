@@ -311,6 +311,10 @@
   const ba = $("#site-ba-range");
   if (ba) ba.addEventListener("input", () => $("#site-ba").style.setProperty("--cut", `${ba.value}%`));
   api("GET", "/api/next_visit").then((r) => {
+    if (r && r.demo_day) {
+      $("#demo-day").textContent = `In this demo it's always ${r.demo_day}.`;
+      $("#demo-day").hidden = false;
+    }
     if (r && r.label) $("#site-next").textContent = r.label.replace(/^(\w{3})\w*, /, "$1, ").replace(" at ", " · ");
   }).catch(() => {});
   // a client can say the message instead of typing it: the words land in the box, to read over before sending

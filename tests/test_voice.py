@@ -129,4 +129,4 @@ def test_ways_of_asking_whats_waiting(fake, said):
 def test_alexs_site_shows_the_first_free_visit_from_his_calendar():
     from kept import schedule, web
     slot = schedule.free_slots(1)
-    assert web.next_visit() == {"label": slot[0]["label"] if slot else None}
+    assert web.next_visit()["label"] == (slot[0]["label"] if slot else None)

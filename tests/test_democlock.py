@@ -102,3 +102,14 @@ def test_the_daily_budget_is_a_real_day_even_when_the_demo_calendar_stands_still
     day["v"] = "2026-11-04"  # next real day, same frozen demo day
     assert llm.router.spent_today() == 0
     llm.router.ask("classify", [{"role": "user", "content": "x"}], purpose="t", json_mode=True)
+
+
+@needs_snapshot
+def test_the_first_page_names_the_day_it_stands_on(frozen_demo):
+    """26 Dec: Alex's site offered 'Mon, Oct 26' and nothing on that page said the calendar is held."""
+    from kept.web import next_visit
+    snapshot.keep_current()
+    r = next_visit()
+    assert r["demo_day"] == "Saturday, Oct 24" and "Oct 26" in r["label"]
+    democlock.set_today(None)
+    assert next_visit()["demo_day"] is None  # a real owner's page says nothing about a demo
